@@ -24,10 +24,9 @@ export default defineConfig({
     ['json', { outputFile: './test-results/results.json' }],
   ],
   use: {
-    // farm-ts: localhost — Vite proxies /api to FastAPI; the external preview host is not in-pod routable.
-    baseURL: 'http://localhost:3000',
-    screenshot: 'on',
-    trace: 'on-first-retry',
+    baseURL: process.env.VENTORY_BASE_URL || 'http://127.0.0.1:8001',
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
     headless: true,
     ignoreHTTPSErrors: true,
   },
