@@ -5,7 +5,7 @@
 - Live app: FastAPI engine (`backend/lib/engine.py`) runs an in-process twin of that pipeline using the shared `pipeline/ventory` package. It is added to sys.path from engine.py.
 
 ## Engine loop (1 real second = 1 micro-batch)
-- Sim minutes per tick = 2 × speed (speeds 1, 2, 5, 10, 20; default 5). The sim clock starts at today 10:30 (naive datetimes).
+- Sim minutes per tick = 2 × speed (speeds 1, 2, 5, 10, 20; default 5). The live dashboard starts at 10:30 on today's date in APP_TZ. The standalone seed-42 replay starts at 10:30 on 2 March 2026, so shifts can be compared across machines and dates.
 - Each tick runs Faker POS orders (Poisson demand × menu multipliers) → optimised kitchen, plus the same order count → baseline kitchen (no optimiser). Then come IoT readings (one per scale), the POS⋈IoT merge rows, anomaly detection and the optimiser.
 - Hour close: hourly usage appended to history, dbt models run (DuckDB, 48h window), LightGBM 36h forecast. A retrain happens every 6 sim hours.
 - Lakehouse: pyiceberg SqlCatalog at `backend/.lakehouse` (gitignored), flushed every 45 real seconds.
@@ -19,19 +19,21 @@
 - POST /model/retrain (409 if already training)
 - POST /lakehouse/query {sql}. Only a single read-only SELECT/WITH is allowed; anything else returns 400. Tables: bronze_pos_order_lines, bronze_iot_scale_readings, silver_merged_inventory_events.
 - GET /alerts, POST /alerts/drill, POST /alerts/test (delivery test), POST /alerts/recipient (runtime manager email; empty clears to env)
-- GET/POST /plan, /whatif, GET /report/shift, POST /report/shift/email, GET /stores
+- GET /plan, POST /plan/apply, POST /plan/revert, POST /whatif, GET /report/shift, POST /report/shift/email, GET /stores
 
 ## Frontend routes
 / (Command Center), /inventory (Spoilage Matrix + forecast chart), /menu (digital menu), /pipeline (topology, Kafka, Iceberg, dbt, model, SQL console), /impact, /stores (fleet), /planner (what-if).
 
 ## Auth
-None. It's a public demo.
+The local command center assumes a trusted operator and binds to loopback by default.
 
 ## Tests
-- `cd pipeline && .venv/bin/python -m pytest`: 25 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
+- `cd pipeline && .venv/bin/python -m pytest`: 28 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
 - `cd backend && .venv/bin/python -m pytest`: 28 hermetic API tests (TestClient + mongomock-motor + stubbed email; no live server).
-- `cd pipeline && .venv/bin/python scripts/run_local_dbt.py --hours 24 --dbt .venv/bin/dbt`: real dbt build (6 models + 3 seeds + 10 data tests, `PASS=19`).
-- Local setup: `make setup` then `make dev` (MongoDB + FastAPI :8001 + Vite :3000). CI mirrors these commands.
+- `cd pipeline && .venv/bin/python scripts/run_local_dbt.py --hours 24 --dbt .venv/bin/dbt`: real dbt build (6 models + 3 seeds + 13 data tests, `PASS=22`).
+- Local dashboard: run the setup and start launchers in [SETUP.md](../SETUP.md). FastAPI serves the built UI and API together on port 8001. Vite on 3000 is optional for frontend development.
+- The Playwright suite in `tests/e2e/` opens the built dashboard, switches stores and inspects a menu decision. See [verification records](../test_reports/README.md) for reproduction commands.
+- Compact mode trains LightGBM one store at a time during startup and skips Prophet. The forecast benchmark scores the recursive 36-hour horizon against a weekly baseline across six store/origin combinations.
 
 ## v2: Multi-store, manager alerts, shift report, what-if planner
 - **Stores**: 3 engines run in parallel in `backend/lib/hub.py` (profiles in `pipeline/ventory/stores.py`): `downtown` (lunch-heavy), `airport` (flat), `suburb` (dinner + weekends). Every live endpoint takes `?store=<id>` (default `downtown`; unknown id → 404). The header store switcher (`store-switcher`) sets the store everywhere. `/stores` page = `GET /api/stores` fleet comparison.

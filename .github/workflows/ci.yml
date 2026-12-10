@@ -96,3 +96,36 @@ jobs:
         env:
           SPARK_LOCAL_IP: 127.0.0.1
           PYSPARK_SUBMIT_ARGS: --packages org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1 pyspark-shell
+
+  dashboard-browser:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --global --prefix "$HOME/.local" yarn@1.22.22 && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/pip install -r backend/requirements.txt
+          cp backend/.env.example backend/.env
+          yarn --cwd frontend install --frozen-lockfile
+          yarn --cwd frontend build
+          yarn --cwd tests install --frozen-lockfile
+          yarn --cwd tests playwright install --with-deps chromium
+      - name: Exercise the built dashboard through the local launcher
+        run: |
+          bash scripts/dev.sh > "$RUNNER_TEMP/ventory-dashboard.log" 2>&1 &
+          yarn --cwd tests playwright test --project=desktop || { cat "$RUNNER_TEMP/ventory-dashboard.log"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-browser-results
+          path: tests/test-results/
