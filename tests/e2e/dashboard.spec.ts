@@ -15,15 +15,15 @@ test('manager switches stores and inspects an airport menu decision', async ({ p
   const store = page.getByRole('combobox', { name: 'Store' });
   await expect(store).toHaveValue('downtown');
   await store.selectOption('airport');
-  await page.getByRole('link', { name: 'Digital Menu' }).click();
+  await page.getByTestId('main-nav').getByRole('link', { name: 'Digital Menu', exact: true }).click();
 
   // The airport sells the truffle wagyu burger; Downtown Loop does not.
   const card = page.getByTestId('menu-item-truffle_wagyu');
   await expect(card).toBeVisible();
   const reason = card.getByTestId('menu-item-logic-truffle_wagyu');
   await expect(reason.locator('p')).toHaveText(/\S/);
-  await page.getByTestId('toggle-algorithm-overlay').click();
+  await page.getByTestId('toggle-algorithm-overlay').getByRole('checkbox').click();
   await expect(reason).toHaveCount(0);
-  await page.getByTestId('toggle-algorithm-overlay').click();
+  await page.getByTestId('toggle-algorithm-overlay').getByRole('checkbox').click();
   await expect(reason).toBeVisible();
 });
