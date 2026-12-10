@@ -1,125 +1,101 @@
 # Ventory Plus · Predictive restaurant inventory
 
-Ventory turns POS tickets and smart-scale readings into decisions a kitchen manager can inspect. It estimates when an ingredient will run out, identifies unexplained depletion, and ranks dishes by the margin and perishable stock they can recover. A second kitchen receives the same underlying customer demand so the cost of changing the menu can be measured.
+When tuna is close to expiry, which dish should a kitchen promote, at what discount, and with what effect on margin? Ventory joins point-of-sale tickets with smart-scale readings, forecasts consumption for **14 ingredients**, and explains each menu decision. A second simulated kitchen receives the same underlying demand so managers can measure what the policy changes.
 
-## What the project delivers
+![Command Center showing an offline scale, manager email drill and a Spicy Tuna Roll discounted from $17 to $15.30](docs/screenshots/Ventory_Command_Center.webp)
 
-| Question | Evidence the system uses | Decision or output |
-|---|---|---|
-| Where did the tuna go? | Portions sold × recipe quantity, compared with measured depletion | An ingredient-level residual and an incident for investigation |
-| Can the kitchen serve the next rush? | Hourly consumption quantiles, on-hand stock and scheduled arrivals | A stockout time and, in the live twin, a simulated emergency purchase order |
-| Which dish should the manager promote? | Lot expiry, forecast consumption, recipe cost and contribution margin | A ranked menu with a reason and a proposed discount of 10–30% |
-| Did the policy help? | Matched customer arrivals and separate FIFO inventory ledgers | Revenue, waste, lost sales and margin for both policies |
-| Can the result be audited? | Two versioned event contracts, Iceberg snapshots and tested SQL marts | Source-to-mart lineage, queryable data and a repeatable local replay |
+## What changed in a reproducible shift?
 
-The three live store profiles represent a lunch-heavy downtown restaurant, an airport outlet and a suburban dinner trade. Each has its own menu, demand curve, pricing and inventory targets. The shared catalog contains **14 ingredients**.
+In a **24-hour Downtown Loop replay** starting 2 March 2026 at 10:30 (seed **42**), the optimiser discounted surplus, protected scarce ingredients and replenished stock early. A tuna discrepancy was injected halfway through the shift.
 
-## Run it locally
-
-Download and extract this repository using **Code → Download ZIP**, or clone it with Git. For a first run on a moderate laptop, **start with the 24-hour replay**. It exercises ingestion, reconciliation, Iceberg, dbt and the menu policy on CPU with a single store. Python 3.11 is sufficient with the platform prerequisites in the setup guide.
-
-| Experience | Terminal from repository root | Windows folder |
-|---|---|---|
-| **Reproduce the shift** | `bash scripts/replay.sh` | `windows\Replay-Ventory.bat` |
-| **Score the forecast** | `bash scripts/benchmark.sh` | `windows\Benchmark-Ventory.bat` |
-| **Open the interactive dashboard** | Ubuntu/WSL2: `bash scripts/setup.sh`, then `bash scripts/dev.sh` | `windows\Setup-Ventory.bat`, then `windows\Start-Ventory.bat` |
-| **Stop the dashboard** | Ctrl+C in the launcher terminal | `windows\Stop-Ventory.bat` |
-
-The first two launchers create isolated Python environments and can run without MongoDB, Node, Docker or cloud credentials. The replay prints the directory containing its Iceberg warehouse, Parquet exports, DuckDB database and dbt artifacts. The dashboard serves React and FastAPI together at **http://127.0.0.1:8001/**. Sequential training and compact models are the launch defaults. Installation, OpenMP prerequisites, full-model settings, Windows dependency updates and Compose commands are in [SETUP.md](SETUP.md).
-
-## How the architecture fits together
-
-The local and distributed runtimes share a kitchen model, recipe catalog, forecasting code and menu optimiser. Each runtime has its own ingestion and serving path.
-
-```mermaid
-flowchart TD
-    Twin["Kitchen twin and payload factory"]
-    Twin --> Local["In-process POS and scale events"]
-    Twin --> Broker["Kafka topics"]
-    Local --> Engine["Per-store reconciliation and forecasting"]
-    Engine --> Desk["FastAPI and React command center"]
-    Engine --> Snap["Local Iceberg snapshots"]
-    Engine --> LocalSQL["DuckDB over recent events"]
-    Snap --> Replay["Parquet export and dbt-duckdb replay"]
-    Broker --> Spark["Spark Structured Streaming"]
-    Spark --> Ice["Iceberg REST catalog and MinIO"]
-    Ice --> Trino["Trino and dbt marts"]
-    Trino --> ML["Forecast and menu worker"]
-    ML --> Gold["Gold decision tables"]
-    Gold --> Dashboard["Streamlit via Trino"]
-```
-
-**Laptop runtime.** The replay runs one store to completion. The interactive app runs three stores and keeps operational records in MongoDB. Its hourly SQL executor renders the six shared model files against in-memory data. The separate replay invokes the actual dbt CLI over exported Iceberg data. Browser routes load on demand, and local email delivery uses a file outbox.
-
-**Distributed runtime.** The Compose producer emits events from one kitchen. Spark consumes both topics, writes keyed bronze records, and reconciles by event time. Trino exposes Iceberg to dbt and the ML worker. The worker uses the latest reconciled scale time as its clock, because the producer advances faster than wall time. It appends menu and stockout decisions to gold. Streamlit reads those tables. Spark runs on two local worker threads. The first container build compiles the pinned upstream MinIO server and client sources.
-
-## How an event becomes a menu decision
-
-```mermaid
-flowchart TD
-    POS["POS order line"] --> Recipe["Expand portions through recipe quantities"]
-    IoT["Scale weight and timestamp"] --> Delta["Convert weight to units and compare readings"]
-    Recipe --> Window["Reconcile ingredient and time window"]
-    Delta --> Window
-    Window --> Residual["Measured minus expected usage"]
-    Residual --> Alert["Investigate shrinkage or temperature breach"]
-    Window --> Hour["Hourly depletion and closing stock"]
-    Hour --> Forecast["Forecast the next 36 hours"]
-    Forecast --> Risk["Compare depletion with delivery and lot expiry"]
-    Risk --> Menu["Promote, protect margin, mark sold out or keep active"]
-```
-
-- **Identity and replay.** POS lines retain the full transaction UUID and line index. In the single-kitchen Spark path, a scale reading is keyed by device and event time. Reprocessing a batch upserts existing business keys. A late reading can alter the following reading's delta, so Spark rebuilds the affected minutes using the preceding observation and corrects the corresponding alert.
-- **Analytical grain.** Sales are aggregated by item-hour and depletion by ingredient-hour. The inventory mart takes the last observed on-hand quantity in event time. A delivery late in the hour can raise closing stock above the earlier low. Grain and reconciliation checks run with the dbt build.
-- **Forecasting.** Three LightGBM quantile heads estimate p10, p50 and p90 from calendar features, lagged consumption and a rolling mean. Forecasts feed forward over 36 hours. In full mode Prophet also models store order volume. The optimiser accrues consumption up to each delivery instant, so a truck arriving at 14:40 cannot cover a shortage at 14:10.
-- **Menu economics.** If beef is scarce, the policy protects dishes with the highest margin per unit of beef. When a lot is likely to expire inside the forecast horizon, it can promote recipes that use it. A manager can inspect the driver, estimated stockout time, discount and resulting price.
-
-## Why the decisions matter
-
-### A matched 24-hour replay
-
-Downtown Loop starts at **10:30 on 2 March 2026**, seed **42**, in compact mode. Both kitchens receive the same underlying demand. The managed kitchen may change availability, substitute dishes, discount surplus and replenish early. The replay injects a tuna discrepancy halfway through the shift.
-
-| Simulated outcome | Reactive kitchen | Managed kitchen | Change |
+| Simulated outcome | Reactive kitchen | Managed kitchen | Difference |
 |---|---:|---:|---:|
-| Revenue | $6,668.50 | $7,333.20 | +$664.70 |
-| Ledger margin after COGS, waste and shrink | $5,119.80 | $5,622.59 | +$502.79 |
-| Expired stock at ingredient cost | $40.51 | $28.91 | −$11.60 |
-| Unfilled demand at menu price | $540.00 | $0.00 | −$540.00 |
+| Revenue | $6,668.50 | $7,333.20 | **+$664.70** |
+| Margin after ingredient cost, waste and shrinkage | $5,119.80 | $5,622.59 | **+$502.79** |
+| Expired stock at cost | $40.51 | $28.91 | **−$11.60** |
+| Unfilled demand at menu price | $540.00 | $0.00 | **−$540.00** |
 
-The same run exported **502 POS lines, 1,008 scale readings and 1,008 reconciled rows**. The real dbt build completed **22 nodes** across three seeds, six models and thirteen data tests. The dollar deltas describe this synthetic shift. Lost sales and revenue are separate ledger measures and should not be added together. Actual supplier fees, labour and customer price sensitivity would change a deployment decision.
+This run produced **502 POS lines, 1,008 scale readings and 1,008 reconciled rows**. The screenshots illustrate other live simulations with different stores and durations. The table reports the fixed replay that anyone can reproduce.
 
-### Can the forecast beat last week?
+## Run it on a laptop
 
-The benchmark uses **3 stores × 2 forecast origins × 36 hours × 14 ingredients = 3,024 predictions**. Each fit sees only history before its origin. The baseline repeats the value from the same hour one week earlier. Absolute error and actual usage are multiplied by ingredient unit cost before aggregation, so a kilogram of tuna and one brioche bun contribute on a common dollar scale.
+Download the ZIP from **Code → Download ZIP**, extract it and start with the replay. It runs one kitchen on CPU and writes Iceberg data, Parquet exports and a queryable DuckDB database. The replay and benchmark need Python 3.11 and the platform prerequisites in [SETUP.md](SETUP.md).
 
-| Metric | Compact LightGBM | Same hour last week |
-|---|---:|---:|
-| Cost-weighted WAPE, lower is better | 28.10% | **27.48%** |
-| Observations within p10–p90 | 74.60% | — |
+| Experience | Terminal from repository root | Windows launcher |
+|---|---|---|
+| Reproduce the 24-hour shift | `bash scripts/replay.sh` | `windows\Replay-Ventory.bat` |
+| Benchmark the forecast | `bash scripts/benchmark.sh` | `windows\Benchmark-Ventory.bat` |
+| Open the live dashboard | Ubuntu/WSL2: `bash scripts/setup.sh`, then `bash scripts/dev.sh` | `windows\Setup-Ventory.bat`, then `windows\Start-Ventory.bat` |
 
-The weekly baseline won by **0.62 percentage points** on these seeded histories. The nominal 80% interval covered 74.60% of observations. This limits how confidently the upper consumption estimate can size an order. The policy replay measures the combined effect of replenishment and menu rules. It cannot attribute the margin gain to the forecast alone.
+The dashboard opens at **http://127.0.0.1:8001/**. Stop it with Ctrl+C or `windows\Stop-Ventory.bat`. The setup guide also covers full models, SMTP and the optional Docker stack.
 
-## Verification and scope
+## What managers can do
 
-| Check | What it establishes |
+| View | Decision or action |
 |---|---|
-| 28 pipeline tests and 28 API tests | Forecast ordering, arrival timing, spoilage, reconciliation, store planning, API contracts and alert behaviour. API tests use isolated Mongo and email doubles. |
-| Local Spark + Iceberg integration | An out-of-order scale reading and a repeated batch leave three bronze keys, corrected depletion of 0, 6 and 1 units, and two valid alerts. |
-| Frontend typecheck and production build | Seven dashboard routes compile and the built UI can be served alongside the API. |
-| Seeded replay and rolling-origin benchmark | Raw exports, mart tests, policy ledgers and forecast errors can be reproduced independently of the browser. |
+| **Command Center** | Watch sales, orders, sensor events and menu actions together. Pause, change speed from 1× to 20×, retrain, or inject shrinkage, a cooler failure, a demand spike or an offline sensor. |
+| **Spoilage Matrix** | Select an ingredient to compare on-hand quantity, expiry, waste exposure and projected stockout time under median and high consumption. |
+| **Digital Menu** | See which dishes are promoted, hidden, sold out or available. Inspect price, portions, margin and the reason for each action. The tuna roll above gets a **10%** discount because **0.6 kg** of tuna is at risk. |
+| **Pipeline** | Trace POS and scale data through reconciliation and hourly marts. Inspect data quality, model runs and Iceberg snapshots, or query the local warehouse with read-only SQL. |
+| **Business Impact and Stores** | Compare waste, margin, lost sales and promotions against the reactive kitchen. Switch among **3 stores** with different menus and demand patterns to see where a policy helps. |
+| **What-If Planner** | Change stock targets by category and move the delivery time. Replay **1–7 days** across **3 demand scenarios**, compare waste and stockout hours, then apply or revert the plan. |
+| **Shift Report** | Review orders, promotions, prevented stockouts, anomalies and margin uplift for the selected store. Use **Email to manager** to send the summary. |
 
-All demand, lots, customers and sensors are simulated. The distributed demonstration is single-kitchen. The live engine also supports rolling detectors for heartbeat and demand spikes. The downloadable application assumes a trusted local operator. Real point-of-sale integration, multi-tenant access control and field validation would be separate deployment work.
+**Try a live manager alert.** In **Command Center → Manager drill**, choose **Shrinkage / theft** or **Cooler failure**, select an ingredient, and click **Inject & email now**. The next critical detection at that store triggers an immediate alert. Routine critical alerts are batched to at most **one email every 5 minutes**, with a **30-minute** repeat window per problem. The default transport saves messages to `.dev/outbox`. Configure SMTP for inbox delivery, then use **Save recipient** and **Test email** to verify the route.
 
-## Explore the implementation
+<details>
+<summary><strong>View the dashboard screenshots</strong> · inventory, menu, operations and planning</summary>
 
-| Path | Responsibility |
+| Live sales and event stream | Ingredient stockout and expiry forecasts |
 |---|---|
-| [pipeline/ventory](pipeline/ventory) | Kitchen twin, contracts, forecasts, policy, quality checks and Iceberg access |
-| [streaming](pipeline/streaming) · [producers](pipeline/producers) | Kafka payloads, Spark processing and late-event handling |
-| [dbt project](pipeline/dbt/ventory_dbt) · [ML worker](pipeline/ml) | SQL transformations, assertions and distributed decision publishing |
-| [backend](backend) · [frontend](frontend) | Per-store engine, API, alerts and interactive command center |
-| [scripts](scripts) · [windows](windows) | Local setup, replay, evaluation and launchers |
-| [verification workflow](.github/workflows/ci.yml) | Python, frontend, dbt, Spark replay, Windows launcher and Compose checks |
+| ![Command Center sales velocity and event stream](docs/screenshots/Ventory_Yield_Engine.webp) | ![Spoilage Matrix with chicken depletion forecast](docs/screenshots/Ventory_Spoilage_Matrix.webp) |
+| **Digital menu with prices and decision reasons** | **Pipeline telemetry and Iceberg snapshots** |
+| ![Menu cards with available portions and pricing](docs/screenshots/Ventory_Digital_Menu.webp) | ![Pipeline topology, topic counts and lakehouse tables](docs/screenshots/Ventory_Pipeline.webp) |
+| **Business impact over 166 simulated hours** | **Fleet comparison across three stores** |
+| ![Reactive and managed waste and revenue curves](docs/screenshots/Ventory_Business_Impact.webp) | ![Downtown, airport and suburban store ledgers](docs/screenshots/Ventory_Stores.webp) |
+| **Seven-day ordering scenario** | **Airport shift report and email action** |
+| ![Proposed stock levels increase projected waste and stockout hours](docs/screenshots/Ventory_What-If_Planner.webp) | ![Airport shift report with margin uplift, lost sales avoided and email button](docs/screenshots/Ventory_Shift_Report.webp) |
 
-[MIT License](LICENSE)
+</details>
+
+## How the architecture works
+
+```mermaid
+flowchart TD
+    Twin["Simulated POS and smart scales"] --> Local["Local per-store engine"]
+    Twin --> Kafka["Kafka topics"]
+    Local --> UI["FastAPI and React · MongoDB operational records"]
+    Local --> Ice["Local Iceberg snapshots"]
+    Ice --> Replay["Parquet export · dbt on DuckDB"]
+    Kafka --> Spark["Spark Structured Streaming"]
+    Spark --> Lake["Iceberg on MinIO"]
+    Lake --> SQL["Trino and dbt marts"]
+    SQL --> Worker["ML worker"]
+    Worker --> Gold["Gold decisions served through Streamlit"]
+```
+
+The laptop dashboard runs three stores in-process with sequential model startup. The standalone replay builds the same six SQL models with the dbt CLI. The single-kitchen Compose deployment runs the broker, streaming processor and object store as separate services. Both paths share the recipe catalog, forecasting code and optimiser.
+
+### From a scale reading to a decision
+
+```mermaid
+flowchart TD
+    Sales["POS portions × recipe quantity"] --> Compare["Compare expected and measured usage"]
+    Scale["Scale weight change in ingredient units"] --> Compare
+    Compare --> Incident["Investigate unexplained depletion"]
+    Compare --> Hour["Ingredient-hour usage and closing stock"]
+    Hour --> Forecast["36-hour consumption forecast"]
+    Forecast --> Risk["Check arrival times and lot expiry"]
+    Risk --> Menu["Promote surplus or protect scarce stock"]
+    Risk --> Order["Simulate an emergency order"]
+```
+
+**Why event time matters.** A late scale reading changes its own depletion estimate and the next reading's estimate. Spark recomputes the affected minutes and updates the alert. Business keys make retries safe. The hourly mart uses the last observed stock level so a late-hour delivery appears in closing inventory.
+
+**Why forecast ranges matter.** LightGBM estimates p10, p50 and p90 consumption. The policy walks consumption forward to each scheduled arrival, so a **14:40** delivery cannot cover a **14:10** shortage. Full mode also fits Prophet to store order volume. When several dishes need scarce beef, the optimiser protects the dish earning the highest margin per unit of beef.
+
+## How well does the forecast work?
+
+Across **3 stores × 2 forecast origins × 36 hours × 14 ingredients = 3,024 held-out predictions**, compact LightGBM recorded **28.10% cost-weighted WAPE**. Repeating the same hour from the previous week scored **27.48%**. Weighting errors by ingredient cost puts kilograms of tuna and individual buns on a common dollar scale. The p10–p90 interval covered **74.60%** of observations against a nominal **80%**. The weekly baseline was more accurate on these synthetic histories. The replay's margin gain measures the combined ordering and menu policy.
+
+**Verification.** The repository includes **28 pipeline tests**, **28 API tests**, a **22-node dbt build** (3 seeds, 6 models, 13 tests), a Spark/Iceberg replay for late and duplicate readings, native Windows replay and benchmark checks, and a Chromium test that switches stores and inspects a live menu decision. [CI results](https://github.com/vj0212/Ventory_Plus/actions/workflows/ci.yml) · [Verification guide](test_reports/README.md) · [MIT license](LICENSE)
