@@ -75,7 +75,10 @@ def assess_ingredient(ing: Ingredient, lots: list[Lot], fc: pd.DataFrame, now: d
     on_hand = sum(lot.qty for lot in lots)
     # FIFO spoilage projection: what part of each lot will still be on the shelf at its expiry?
     waste_qty, cum_qty = 0.0, 0.0
+    horizon_end = fc["ts"].max() + timedelta(hours=1) if len(fc) else now
     for lot in sorted(lots, key=lambda x: x.expires_at):
+        if lot.expires_at > horizon_end:
+            break
         cum_qty += lot.qty
         demand_until_expiry = _cumulative(fc, now, lot.expires_at)
         leftover = max(0.0, cum_qty - demand_until_expiry - waste_qty)

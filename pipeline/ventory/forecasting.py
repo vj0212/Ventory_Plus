@@ -88,7 +88,7 @@ class DepletionForecaster:
     def _fit_models(self, X: pd.DataFrame, y: pd.Series) -> dict[str, object]:
         import lightgbm as lgb
 
-        models = {"p50": lgb.LGBMRegressor(objective="regression", **self.params)}
+        models = {"p50": lgb.LGBMRegressor(objective="quantile", alpha=0.5, **self.params)}
         for name, alpha in QUANTILES.items():
             models[name] = lgb.LGBMRegressor(objective="quantile", alpha=alpha, **self.params)
         for m in models.values():
@@ -159,24 +159,22 @@ def stockout_eta(on_hand: float, forecast: pd.DataFrame, now: datetime,
     """Walk the hourly forecast, consuming stock (pro-rated within the current hour), adding any
     scheduled arrivals. Returns the interpolated timestamp stock hits zero, or None in horizon."""
     stock = on_hand
-    arrivals = sorted(arrivals or [])
-    fc = forecast.sort_values("ts")
-    for ts, val in zip(fc["ts"], fc[column]):
-        h_start = ts.to_pydatetime()
-        h_end = h_start + timedelta(hours=1)
-        if h_end <= now:
-            continue
-        seg_start = max(h_start, now)
-        frac = (h_end - seg_start).total_seconds() / 3600.0
-        for t, q in list(arrivals):
-            if t < h_end:
-                stock += q
-                arrivals.remove((t, q))
-        use = float(val) * frac
-        if use > 0 and stock - use <= 0:
-            hours = frac * (stock / use)
-            return seg_start + timedelta(hours=max(hours, 0.0))
-        stock -= use
+    pending = iter(sorted((t, q) for t, q in arrivals or [] if t >= now))
+    arrival = next(pending, None)
+    for row in forecast.sort_values("ts").itertuples(index=False):
+        cursor = max(row.ts.to_pydatetime(), now)
+        end = row.ts.to_pydatetime() + timedelta(hours=1)
+        rate = max(0.0, float(getattr(row, column)))
+        while cursor < end:
+            boundary = min(end, max(cursor, arrival[0])) if arrival else end
+            usage = rate * (boundary - cursor).total_seconds() / 3600
+            if rate and usage > 0 and stock <= usage:
+                return cursor + timedelta(hours=max(0.0, stock) / rate)
+            stock -= usage
+            cursor = boundary
+            if arrival and arrival[0] <= cursor:
+                stock += arrival[1]
+                arrival = next(pending, None)
     return None
 
 

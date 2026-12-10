@@ -7,7 +7,7 @@ with hourly as (
         sum(pos_expected_qty) as theoretical_usage,
         sum(iot_measured_qty) as measured_usage,
         sum(residual_qty) as variance_qty,
-        min(on_hand_qty) as closing_on_hand,
+        max_by(on_hand_qty, window_end) filter (where on_hand_qty is not null) as closing_on_hand,
         avg(temperature_c) as avg_temperature_c,
         max(temperature_c) as max_temperature_c,
         sum(readings) as readings
@@ -19,7 +19,7 @@ rolled as (
     select
         h.*,
         avg(h.measured_usage) over (
-            partition by h.ingredient_id order by h.event_hour rows between 2 preceding and current row
+            partition by h.ingredient_id order by h.event_hour range between interval '2' hour preceding and current row
         ) as depletion_rate_3h
     from hourly h
 )

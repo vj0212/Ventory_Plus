@@ -14,7 +14,7 @@ where winget >nul 2>&1
 if errorlevel 1 (
     echo winget was not found. Install Python 3.11, Node.js 24, MongoDB Community Server
     echo and the Visual C++ 2015-2022 Redistributable manually, then rerun this file.
-    goto :fail
+    goto :runtimes
 )
 
 echo Installing Python 3.11, Node.js, MongoDB and the VC++ runtime...
@@ -23,6 +23,7 @@ winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --
 winget install --id MongoDB.Server -e --silent --accept-package-agreements --accept-source-agreements
 winget install --id Microsoft.VCRedist.2015+.x64 -e --silent --accept-package-agreements --accept-source-agreements
 
+:runtimes
 set "PATH=%PATH%;C:\Program Files\nodejs;%APPDATA%\npm"
 set "PYTHON="
 where py >nul 2>&1 && set "PYTHON=py -3.11"
@@ -36,11 +37,11 @@ if not defined PYTHON (
 
 echo.
 echo Creating the backend virtual environment...
-if exist "backend\.venv" rmdir /s /q "backend\.venv"
+
 %PYTHON% -m venv "backend\.venv"
 if errorlevel 1 goto :fail
 "backend\.venv\Scripts\python.exe" -m pip install --upgrade pip
-"backend\.venv\Scripts\python.exe" -m pip install -r "backend\requirements-dev.txt"
+"backend\.venv\Scripts\python.exe" -m pip install -r "backend\requirements.txt"
 if errorlevel 1 goto :fail
 if not exist "backend\.env" copy "backend\.env.example" "backend\.env" >nul
 

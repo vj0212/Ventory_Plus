@@ -138,4 +138,4 @@ STORAGE_TEMP_C: dict[str, float] = {"walk-in": 2.8, "reach-in": 3.6, "dry": 20.5
 
 def recipe_rows() -> list[dict]:
     """Flattened recipe bill-of-materials (also exported as a dbt seed)."""
-    return [{"item_id": m.id, "ingredient_id": i, "qty_per_portion": q} for m in ALL_ITEMS for i, q in m.recipe.items()]
+    return [{"item_id": m.id, "ingredient_id": i, "qty_per_portion": float(q)} for m in ALL_ITEMS for i, q in m.recipe.items()]

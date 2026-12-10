@@ -9,8 +9,8 @@ if not exist "backend\.venv\Scripts\python.exe" (
     exit /b 1
 )
 
-echo Updating backend dependencies (includes jsonschema + reportlab)...
-"backend\.venv\Scripts\python.exe" -m pip install -r "backend\requirements-dev.txt"
+echo Updating backend dependencies...
+"backend\.venv\Scripts\python.exe" -m pip install -r "backend\requirements.txt"
 if errorlevel 1 (
     echo Dependency update failed. Check the message above.
     pause

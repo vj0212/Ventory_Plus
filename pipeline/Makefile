@@ -7,7 +7,7 @@ up:            ## start the full Docker stack
 	docker compose up -d --build
 
 down:
-	docker compose down -v
+	docker compose down
 
 logs:
 	docker compose logs -f spark-streaming ml-engine producers

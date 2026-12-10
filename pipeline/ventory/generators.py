@@ -26,12 +26,13 @@ class PayloadFactory:
 
     def pos_transaction(self, ts: datetime, lines: list[tuple[MenuItem, float]]) -> dict:
         """lines = [(menu_item, discount_pct)]; one portion per line."""
-        txn_id = str(uuid.UUID(int=int(self.rng.integers(0, 2**63)) << 64 | int(self.rng.integers(0, 2**63))))
+        nonce = self.rng.bytes(16).hex()
+        txn_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.store_id}/{ts.isoformat()}/{nonce}"))
         out_lines = []
         for idx, (item, disc) in enumerate(lines):
             net = round(item.price * (1 - disc), 2)
             out_lines.append({
-                "line_id": f"{txn_id[:8]}-{idx}",
+                "line_id": f"{txn_id}-{idx}",
                 "item_id": item.id,
                 "item_name": item.name,
                 "qty": 1,

@@ -15,4 +15,4 @@ WORKDIR /opt/ventory
 COPY ventory ./ventory
 COPY streaming ./streaming
 USER spark
-CMD ["/opt/spark/bin/spark-submit", "--master", "local[*]", "--conf", "spark.sql.shuffle.partitions=6", "/opt/ventory/streaming/spark_merge_job.py"]
+CMD ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--conf", "spark.sql.shuffle.partitions=6", "/opt/ventory/streaming/spark_merge_job.py"]

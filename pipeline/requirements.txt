@@ -1,6 +1,6 @@
 # Ventory pipeline (Docker services + local tests)
 numpy>=1.26,<3
-pandas>=2.2
+pandas>=2.2,<3
 pyarrow>=16
 faker>=30
 lightgbm>=4.5
@@ -10,7 +10,7 @@ duckdb>=1.1
 pyiceberg[sql-sqlite,pyarrow,s3fs]>=0.8
 confluent-kafka>=2.5
 trino>=0.330
-dbt-core>=1.8
+dbt-core>=1.10.6,<2
 dbt-trino>=1.8
 dbt-duckdb>=1.8
 streamlit>=1.39

@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
+import json
 import argparse
 import asyncio
 import os
@@ -34,7 +36,7 @@ async def simulate(hours: int, warehouse: Path) -> Lakehouse:
     import lib.engine as eng_mod
 
     eng_mod.WAREHOUSE = warehouse
-    engine = eng_mod.Engine(None)
+    engine = eng_mod.Engine(None, start=datetime(2026, 3, 2, 10, 30))
     engine.bootstrap()
     engine.speed = 10
     ticks = int(hours * 60 / (eng_mod.BASE_MINUTES * engine.speed))
@@ -43,7 +45,11 @@ async def simulate(hours: int, warehouse: Path) -> Lakehouse:
         if i == ticks // 2:
             engine.inject("shrinkage", "tuna")
     await engine._flush_lakehouse()
-    print(f"simulated {hours}h: {engine.events_total:,} events, impact={engine.impact_report()['baseline_waste_value']}")
+    impact = engine.impact_report()
+    summary = {key: impact[key] for key in ("sim_hours", "revenue", "baseline_revenue", "gross_margin",
+                                              "baseline_gross_margin", "waste_value", "baseline_waste_value",
+                                              "lost_sales", "baseline_lost_sales")}
+    print(json.dumps({"seed": engine.seed, "events": engine.events_total, **summary}, indent=2))
     return engine.lakehouse
 
 
@@ -53,6 +59,7 @@ def main() -> None:
     ap.add_argument("--dbt", default="dbt")
     args = ap.parse_args()
     work = Path(tempfile.mkdtemp(prefix="ventory-dbt-"))
+    print(f"Replay outputs: {work}", flush=True)
     lake = asyncio.run(simulate(args.hours, work / "warehouse"))
     export = work / "export"
     export.mkdir()
@@ -60,7 +67,7 @@ def main() -> None:
         arrow = lake.scan(table)
         pq.write_table(arrow, export / f"{table.split('.')[1]}.parquet")
         print(f"exported {table}: {arrow.num_rows} rows")
-    env = {**os.environ, "DBT_TARGET": "local", "VENTORY_EXPORT_DIR": str(export),
+    env = {**os.environ, "DBT_TARGET": "local", "VENTORY_EXPORT_DIR": export.as_posix(),
            "DBT_DUCKDB_PATH": str(work / "ventory.duckdb"), "DBT_PROFILES_DIR": str(DBT_DIR)}
     # `dbt build` runs seeds, models and tests together, so seed-dependent tests
     # (e.g. the recipe -> menu_items relationship) are not skipped.

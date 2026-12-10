@@ -113,3 +113,11 @@ def test_snapshot_expiry_keeps_data(tmp_path):
     st = {t["table"]: t for t in lake.stats()}["bronze.iot_scale_readings"]
     assert st["snapshots"] == 1 and st["total_records"] == 12
     assert lake.scan("bronze.iot_scale_readings").num_rows == 12
+
+
+def test_restock_is_reflected_in_hour_close():
+    sources = _sample_sources()
+    windows = sources["merged_inventory_events"]
+    windows.loc[windows.index[5], "on_hand_qty"] = 25
+    mart = run_project(sources, seed_frames())["models"]["fct_inventory_depletion"]
+    assert mart.sort_values("event_hour").iloc[0]["closing_on_hand"] == 25

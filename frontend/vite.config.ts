@@ -54,15 +54,15 @@ export default defineConfig(
         ],
       },
       server: {
-        host: true,
+        host: "127.0.0.1",
         port: 3000,
-        allowedHosts: true,
+        strictPort: true,
         cors: true,
         watch: usePolling ? { usePolling: true, interval: 300 } : undefined,
         // The frontend calls relative /api/*; Vite proxies that to the FastAPI server.
         proxy: {
           "/api": {
-            target: "http://localhost:8001",
+            target: "http://127.0.0.1:8001",
             changeOrigin: true,
           },
         },

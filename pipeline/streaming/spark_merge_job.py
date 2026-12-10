@@ -1,22 +1,12 @@
-"""Spark Structured Streaming job: Kafka (POS + IoT) -> Iceberg bronze, and a real-time POS x IoT
-merge into silver.
+"""Single-store Kafka consumer with replayable Iceberg upserts.
 
-Topology
-  readStream(kafka: pos.transactions, iot.scale.readings)
-    ├─ bronze.pos_order_lines        (explode order lines, append)
-    ├─ bronze.iot_scale_readings     (append)
-    └─ foreachBatch -> per-ingredient window: POS theoretical usage ⋈ IoT measured depletion
-                    -> MERGE INTO silver.merged_inventory_events  (idempotent on window+ingredient)
-                    -> gold.anomalies (shrinkage + cold-chain)
-
-Scope note: this batch job deliberately implements the two *stateless* detectors. The
-live FastAPI engine (`pipeline/ventory/anomaly.py`) implements the full set, including
-the stateful 4-window rolling residual, 1.5 h cooldown, sensor heartbeat and Prophet-based
-demand-spike z-score. Because each foreachBatch call is independent, ``lag()`` only sees
-readings inside the current batch: the first reading of a batch has no delta, so its
-depletion is not counted. See README "The two runtimes" for the exact split.
+Land each batch by business key, then rebuild complete affected minutes from bronze.
+A late scale reading changes both its own delta and the following reading's delta.
+The bounded recomputation reads one predecessor per scale as window context.
 """
 from __future__ import annotations
+
+from datetime import timedelta
 
 import os
 
@@ -92,7 +82,7 @@ def parse(stream: DataFrame) -> tuple[DataFrame, DataFrame]:
         .select("line.line_id", "transaction_id", "store_id", "terminal_id", "channel", "payment_method",
                 "line.item_id", "line.item_name", F.col("line.qty").cast("int").alias("qty"), "line.unit_price",
                 "line.discount_pct", "line.net_amount", "event_ts", "ingested_at")
-        .withWatermark("event_ts", "2 minutes")
+
     )
     iot = (
         base.filter(F.col("topic") == "iot.scale.readings")
@@ -100,7 +90,7 @@ def parse(stream: DataFrame) -> tuple[DataFrame, DataFrame]:
         .select("r.device_id", "r.store_id", "r.ingredient_id", "r.storage_unit", "r.weight_kg", "r.temperature_c",
                 "r.battery_pct", F.col("r.rssi_dbm").cast("int").alias("rssi_dbm"),
                 F.to_timestamp("r.event_ts").alias("event_ts"), F.col("kafka_ts").alias("ingested_at"))
-        .withWatermark("event_ts", "2 minutes")
+
     )
     return pos, iot
 
@@ -110,21 +100,54 @@ def merge_batch(spark: SparkSession, recipes: DataFrame, units: DataFrame):
         if batch.rdd.isEmpty():
             return
         pos, iot = parse(batch)
+        # Replaying a failed foreachBatch can safely revisit either committed table.
+        for name, frame, keys in (
+            ("pos_order_lines", pos, ["line_id"]),
+            ("iot_scale_readings", iot, ["device_id", "event_ts"]),
+        ):
+            valid = frame.dropna(subset=[*keys, "event_ts"]).dropDuplicates(keys)
+            valid.createOrReplaceTempView("incoming")
+            predicate = " AND ".join(f"t.{key} = s.{key}" for key in keys)
+            spark.sql(f"MERGE INTO {CAT}.bronze.{name} t USING incoming s ON {predicate} "
+                      "WHEN NOT MATCHED THEN INSERT *")
+
+        bounds = pos.select("event_ts").union(iot.select("event_ts")).agg(
+            F.date_trunc("minute", F.min("event_ts")).alias("start"),
+            F.date_trunc("minute", F.max("event_ts")).alias("last"),
+        ).first()
+        if bounds.start is None:
+            return
+        minute = timedelta(minutes=1)
+        start, end = bounds.start, bounds.last + minute
+        telemetry = spark.table(f"{CAT}.bronze.iot_scale_readings")
+        # Include the next observed minute of each changed device, even after an outage.
+        successors = (telemetry.where(F.col("event_ts") >= end)
+                      .join(iot.select("device_id").distinct(), "device_id", "left_semi")
+                      .groupBy("device_id").agg(F.min("event_ts").alias("next_ts")))
+        last_successor = successors.agg(F.date_trunc("minute", F.max("next_ts"))).first()[0]
+        if last_successor is not None:
+            end = last_successor + minute
+        inside = (F.col("event_ts") >= start) & (F.col("event_ts") < end)
+        pos = spark.table(f"{CAT}.bronze.pos_order_lines").where(inside).dropDuplicates(["line_id"])
+        previous = Window.partitionBy("device_id").orderBy(F.desc("event_ts"))
+        context = (telemetry.where(F.col("event_ts") < start)
+                   .withColumn("rn", F.row_number().over(previous)).where("rn = 1").drop("rn"))
+        iot = telemetry.where(inside).unionByName(context).dropDuplicates(["device_id", "event_ts"])
         win = F.window("event_ts", "1 minute")
         expected = (
             pos.join(F.broadcast(recipes), "item_id")
             .groupBy(win.alias("w"), "ingredient_id")
             .agg(F.sum(F.col("qty") * F.col("qty_per_portion")).alias("pos_expected_qty"))
         )
-        w = Window.partitionBy("ingredient_id").orderBy("event_ts")
+        w = Window.partitionBy("device_id").orderBy("event_ts")
         measured = (
             iot.join(F.broadcast(units), "ingredient_id")
             .withColumn("qty_on_hand", F.col("weight_kg") / F.col("unit_weight_kg"))
-            # Batch-local lag: the first reading of each micro-batch has no prior value.
             .withColumn("delta", F.lag("qty_on_hand").over(w) - F.col("qty_on_hand"))
+            .where(inside)
             .groupBy(win.alias("w"), "ingredient_id", "device_id")
             .agg(F.sum(F.greatest(F.col("delta"), F.lit(0.0))).alias("iot_measured_qty"),
-                 F.min("qty_on_hand").alias("on_hand_qty"), F.max("temperature_c").alias("temperature_c"),
+                 F.max_by("qty_on_hand", "event_ts").alias("on_hand_qty"), F.max("temperature_c").alias("temperature_c"),
                  F.count("*").cast("int").alias("readings"))
         )
         merged = (
@@ -145,19 +168,30 @@ def merge_batch(spark: SparkSession, recipes: DataFrame, units: DataFrame):
         # Streaming anomaly rules (mirrors ventory.anomaly.StreamAnomalyDetector)
         limits = {i.id: (max(0.25 if i.unit != "pcs" else 6.0, 0.12 * i.par_level), STORAGE_TEMP_C[i.storage] + 2.4, i.storage)
                   for i in INGREDIENTS}
+        # Emit both candidates for each ingredient so late corrections can clear an alert.
         rows = []
-        for r in merged.collect():
-            thr, tmax, storage = limits[r["ingredient_id"]]
-            if r["residual_qty"] is not None and r["residual_qty"] > thr:
-                rows.append((r["window_end"], "SHRINKAGE", "critical", r["ingredient_id"],
-                             f"{r['device_id']} measured {r['residual_qty']:.2f} more depletion than POS explains", float(r["residual_qty"])))
-            if storage != "dry" and r["temperature_c"] is not None and r["temperature_c"] > tmax:
-                rows.append((r["window_end"], "COLD_CHAIN_BREACH", "critical", storage,
-                             f"{r['device_id']} at {r['temperature_c']:.1f}C (limit {tmax:.1f}C)", float(r["temperature_c"])))
+        for r in merged.toLocalIterator():
+            ingredient = r["ingredient_id"]
+            threshold, temp_limit, storage = limits[ingredient]
+            for kind, value, active in (
+                ("SHRINKAGE", r["residual_qty"], r["residual_qty"] > threshold),
+                ("COLD_CHAIN_BREACH", r["temperature_c"], storage != "dry" and
+                 r["temperature_c"] is not None and r["temperature_c"] > temp_limit),
+            ):
+                rows.append((r["window_end"], kind, "critical", ingredient,
+                             f"{ingredient} {kind.lower()} in {storage}", value, active))
         if rows:
-            spark.createDataFrame(rows, "detected_at timestamp, kind string, severity string, entity string, detail string, value double") \
-                .writeTo(f"{CAT}.gold.anomalies").append()
-        print(f"[batch {batch_id}] merged={merged.count()} anomalies={len(rows)}")
+            spark.createDataFrame(rows, "detected_at timestamp, kind string, severity string, "
+                                  "entity string, detail string, value double, active boolean") \
+                .createOrReplaceTempView("alert_candidates")
+            spark.sql(f"""
+                MERGE INTO {CAT}.gold.anomalies t USING alert_candidates s
+                ON t.detected_at=s.detected_at AND t.kind=s.kind AND t.entity=s.entity
+                WHEN MATCHED AND NOT s.active THEN DELETE
+                WHEN MATCHED THEN UPDATE SET value=s.value, detail=s.detail
+                WHEN NOT MATCHED AND s.active THEN INSERT (detected_at,kind,severity,entity,detail,value)
+                    VALUES (s.detected_at,s.kind,s.severity,s.entity,s.detail,s.value)""")
+        print(f"[batch {batch_id}] reconciled event time {start} through {end}")
     return _fn
 
 
@@ -167,7 +201,7 @@ def main() -> None:
     for stmt in DDL:
         spark.sql(stmt)
     recipes = spark.createDataFrame(recipe_rows())
-    units = spark.createDataFrame([{"ingredient_id": i.id, "unit_weight_kg": i.unit_weight_kg} for i in INGREDIENTS])
+    units = spark.createDataFrame([{"ingredient_id": i.id, "unit_weight_kg": float(i.unit_weight_kg)} for i in INGREDIENTS])
     raw = (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", BOOTSTRAP)
@@ -176,15 +210,9 @@ def main() -> None:
         .option("maxOffsetsPerTrigger", 50_000)
         .load()
     )
-    pos, iot = parse(raw)
-    q1 = (pos.writeStream.format("iceberg").outputMode("append").trigger(processingTime=TRIGGER)
-          .option("checkpointLocation", f"{CHECKPOINT}/bronze_pos").toTable(f"{CAT}.bronze.pos_order_lines"))
-    q2 = (iot.writeStream.format("iceberg").outputMode("append").trigger(processingTime=TRIGGER)
-          .option("checkpointLocation", f"{CHECKPOINT}/bronze_iot").toTable(f"{CAT}.bronze.iot_scale_readings"))
-    q3 = (raw.writeStream.foreachBatch(merge_batch(spark, recipes, units)).trigger(processingTime=TRIGGER)
-          .option("checkpointLocation", f"{CHECKPOINT}/silver_merge").start())
-    for q in (q1, q2, q3):
-        print(f"started query {q.id}")
+    query = (raw.writeStream.foreachBatch(merge_batch(spark, recipes, units)).trigger(processingTime=TRIGGER)
+             .option("checkpointLocation", f"{CHECKPOINT}/reconcile_v2").start())
+    print(f"started query {query.id}")
     spark.streams.awaitAnyTermination()
 
 
