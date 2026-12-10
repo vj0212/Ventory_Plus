@@ -30,7 +30,8 @@ models:
       - name: item_id
         tests:
           - not_null
-          - relationships: {to: ref('menu_items'), field: item_id}
+          - relationships:
+              arguments: {to: ref('menu_items'), field: item_id}
   - name: stg_iot_scale_readings
     description: Cleaned smart-scale telemetry with physically impossible values removed.
     columns:

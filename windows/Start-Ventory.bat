@@ -18,7 +18,9 @@ if not defined MONGOD if exist "C:\Program Files\MongoDB\Server\8.0\bin\mongod.e
 if not defined MONGOD goto :nomongo
 
 REM Train the three stores sequentially so an 8 GB laptop stays comfortable.
-set "VENTORY_BOOT_CONCURRENCY=1"
+if not defined VENTORY_BOOT_CONCURRENCY set "VENTORY_BOOT_CONCURRENCY=1"
+if not defined VENTORY_FAST_BOOT set "VENTORY_FAST_BOOT=1"
+if not defined APP_PUBLIC_URL set "APP_PUBLIC_URL=http://127.0.0.1:8001"
 
 tasklist /FI "IMAGENAME eq mongod.exe" 2>nul | find /I "mongod.exe" >nul
 if errorlevel 1 (
@@ -32,6 +34,10 @@ for /l %%I in (1,1,120) do (
     curl -sf http://127.0.0.1:8001/api/health >nul 2>&1 && goto :open
     timeout /t 1 /nobreak >nul
 )
+echo The local API did not respond on port 8001. Check the Ventory Backend window.
+pause
+exit /b 1
+
 :open
 start "" "http://127.0.0.1:8001/"
 exit /b 0

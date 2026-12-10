@@ -38,42 +38,43 @@ def load_history(now: datetime) -> tuple[pd.DataFrame, pd.DataFrame]:
     import numpy as np
 
     synth, synth_orders = synthesize_history(now.replace(minute=0, second=0, microsecond=0), 21, np.random.default_rng(1))
-    try:
-        dep = trino_df("select event_hour as ts, ingredient_id, theoretical_usage as qty from marts.fct_inventory_depletion")
-        # Count transactions, not per-item order rows: an order with two items must count once.
-        vel = trino_df("select event_hour as ts, count(distinct transaction_id) as orders "
-                       "from staging.stg_pos_order_lines group by 1")
-        dep["ts"] = pd.to_datetime(dep["ts"]).dt.tz_localize(None)
-        vel["ts"] = pd.to_datetime(vel["ts"]).dt.tz_localize(None)
-        hist = pd.concat([synth[synth["ts"] < dep["ts"].min()], dep]) if len(dep) else synth
-        orders = pd.concat([synth_orders[synth_orders["ts"] < vel["ts"].min()], vel]) if len(vel) else synth_orders
-        return hist, orders
-    except Exception as exc:  # marts not built yet
-        log.warning("dbt marts unavailable (%s) - using synthetic warm-start history", exc)
-        return synth, synth_orders
+    # Exclude the open hour. The producer runs on accelerated event time.
+    cutoff = pd.Timestamp(now).floor("h")
+    dep = trino_df("select event_hour as ts, ingredient_id, theoretical_usage as qty "
+                   "from marts.fct_inventory_depletion")
+    vel = trino_df("select event_hour as ts, count(distinct transaction_id) as orders "
+                   "from staging.stg_pos_order_lines group by 1")
+
+    def combine(warm, observed):
+        observed = observed.copy()
+        observed["ts"] = pd.to_datetime(observed["ts"], utc=True).dt.tz_localize(None)
+        observed = observed[(observed.ts >= cutoff - pd.Timedelta(days=21)) & (observed.ts < cutoff)]
+        if observed.empty:
+            return warm
+        return pd.concat([warm[warm.ts < observed.ts.min()], observed], ignore_index=True)
+
+    return combine(synth, dep), combine(synth_orders, vel)
 
 
-def current_stock() -> dict[str, float]:
-    fallback = {i.id: i.par_level * 0.6 for i in INGREDIENTS}
-    try:
-        df = trino_df("""select ingredient_id, closing_on_hand from (
-            select ingredient_id, closing_on_hand, row_number() over (partition by ingredient_id order by event_hour desc) rn
-            from marts.fct_inventory_depletion) where rn = 1""")
-        df = df.dropna(subset=["ingredient_id", "closing_on_hand"])
-        if df.empty:
-            return fallback
-        return {str(k): float(v) for k, v in zip(df["ingredient_id"], df["closing_on_hand"])}
-    except Exception:
-        return fallback
+def latest_inventory():
+    # Use the same snapshot for the model clock and physical inventory.
+    latest = trino_df("""select ingredient_id, max_by(on_hand_qty, window_end) as on_hand,
+                                max(window_end) as as_of
+                         from silver.merged_inventory_events where on_hand_qty is not null
+                         group by ingredient_id""")
+    if latest.empty:
+        raise RuntimeError("Awaiting the first reconciled scale readings")
+    now = pd.to_datetime(latest.as_of, utc=True).max().tz_localize(None).to_pydatetime()
+    return now, dict(zip(latest.ingredient_id, latest.on_hand))
+
 
 
 def cycle(lake: Lakehouse, model: DepletionForecaster, prophet: DemandProphet) -> None:
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now, stock = latest_inventory()
     hist, orders = load_history(now)
     metrics = model.fit(hist, now=now)
     prophet.fit(orders, now=now)
     fc = model.forecast(hist, now, horizon=36)
-    stock = current_stock()
     nd = next_delivery_at(now)
     risks = {}
     for ing in INGREDIENTS:
@@ -107,7 +108,7 @@ def cycle(lake: Lakehouse, model: DepletionForecaster, prophet: DemandProphet) -
 
 
 def main() -> None:
-    lake = Lakehouse(rest_catalog())
+    lake = Lakehouse(rest_catalog(), tables=("gold.menu_decisions", "gold.stockout_forecasts"))
     model, prophet = DepletionForecaster(), DemandProphet()
     every = int(os.environ.get("LOOP_SECONDS", "120"))
     while True:

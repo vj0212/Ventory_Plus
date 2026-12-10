@@ -54,8 +54,10 @@ refresh = st.sidebar.slider("Auto-refresh (seconds)", 3, 60, 5)
 
 @st.fragment(run_every=refresh)
 def dashboard() -> None:
-    vel = q("select * from marts.fct_hourly_sales_velocity where event_hour > current_timestamp - interval '24' hour")
-    dep = q("select * from marts.fct_inventory_depletion where event_hour > current_timestamp - interval '24' hour")
+    vel = q("""select * from marts.fct_hourly_sales_velocity
+               where event_hour > (select max(event_hour) from marts.fct_hourly_sales_velocity) - interval '24' hour""")
+    dep = q("""select * from marts.fct_inventory_depletion
+               where event_hour > (select max(event_hour) from marts.fct_inventory_depletion) - interval '24' hour""")
     menu = q("""select * from (select *, row_number() over (partition by item_id order by decided_at desc) rn
                 from gold.menu_decisions) where rn = 1 order by priority desc""")
     fc = q("""select * from (select *, row_number() over (partition by ingredient_id order by forecast_at desc) rn

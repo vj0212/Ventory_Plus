@@ -78,3 +78,15 @@ def test_prophet_demand_model(trained):
     fc = p.forecast(end, 24)
     assert len(fc) == 24 and (fc["yhat"] >= 0).all()
     assert fc.loc[fc["ts"].dt.hour == 19, "yhat"].iloc[0] > fc.loc[fc["ts"].dt.hour == 4, "yhat"].iloc[0]
+
+
+def test_delivery_after_stockout_cannot_mask_gap(t0):
+    fc = _flat_fc(t0, "beef", 6)
+    assert stockout_eta(1, fc, t0, [(t0 + timedelta(minutes=20), 20)]) == t0 + timedelta(minutes=10)
+
+
+def test_unobserved_expiry_does_not_trigger_discount(t0):
+    ing = INGREDIENT_BY_ID["beef"]
+    lots = [Lot(8, t0, t0 + timedelta(hours=72))]
+    risk = assess_ingredient(ing, lots, _flat_fc(t0, ing.id, 0.01), t0, t0 + timedelta(hours=8), [])
+    assert risk.expected_waste_qty == 0

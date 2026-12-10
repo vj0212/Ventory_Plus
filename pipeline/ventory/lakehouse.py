@@ -52,7 +52,7 @@ def local_catalog(warehouse: str | Path):
 
     path = Path(warehouse).resolve()
     path.mkdir(parents=True, exist_ok=True)
-    return SqlCatalog("ventory", uri=f"sqlite:///{path}/catalog.db", warehouse=f"file://{path}")
+    return SqlCatalog("ventory", uri=f"sqlite:///{path}/catalog.db", warehouse=path.as_posix())
 
 
 def rest_catalog():
@@ -70,16 +70,18 @@ def rest_catalog():
 
 
 class Lakehouse:
-    def __init__(self, catalog):
+    def __init__(self, catalog, *, tables=None):
+        self.names = tuple(SCHEMAS if tables is None else tables)
         self.catalog = catalog
         self._lock = threading.Lock()
         self.tables = {}
-        for ns in {n.split(".")[0] for n in SCHEMAS}:
+        for ns in {n.split(".")[0] for n in self.names}:
             try:
                 self.catalog.create_namespace(ns)
             except Exception:  # already exists
                 pass
-        for name, schema in SCHEMAS.items():
+        for name in self.names:
+            schema = SCHEMAS[name]
             try:
                 table = self.catalog.load_table(name)
             except Exception:
@@ -107,7 +109,7 @@ class Lakehouse:
         current snapshot because the tables are append-only)."""
         expired = 0
         with self._lock:
-            for name in SCHEMAS:
+            for name in self.names:
                 t = self.catalog.load_table(name)
                 cur = t.current_snapshot()
                 old = [sn.snapshot_id for sn in t.metadata.snapshots
@@ -129,7 +131,7 @@ class Lakehouse:
     def stats(self) -> list[dict]:
         out = []
         with self._lock:
-            for name in SCHEMAS:
+            for name in self.names:
                 t = self.catalog.load_table(name)
                 snap = t.current_snapshot()
                 summary = snap.summary if snap else None
@@ -176,7 +178,7 @@ class Lakehouse:
             "autoload_known_extensions": "false",
         })
         try:
-            for name in SCHEMAS:
+            for name in self.names:
                 alias = name.replace(".", "_")
                 if alias in lowered:
                     con.register(alias, self.scan(name))

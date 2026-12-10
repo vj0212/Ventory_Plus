@@ -62,7 +62,7 @@ def utc(dt: datetime) -> datetime:
 
 
 class Engine:
-    def __init__(self, db=None, store: StoreProfile = STORES[0]):
+    def __init__(self, db=None, store: StoreProfile = STORES[0], *, start: datetime | None = None):
         self.db = db
         self.store = store
         self.menu = store.menu()
@@ -76,13 +76,13 @@ class Engine:
         self.lakehouse: Lakehouse | None = None
         self.lakehouse_stats: list[dict] = []
         self.booted = False
-        self.reset(seed=store.seed)
+        self.reset(seed=store.seed, start=start)
 
     # ------------------------------------------------------------------ setup
-    def reset(self, seed: int | None = None) -> None:
+    def reset(self, seed: int | None = None, *, start: datetime | None = None) -> None:
         seed = seed if seed is not None else int(time.time()) % 10_000 + self.store.seed
-        day = datetime.fromisoformat(today_iso())
-        start = day.replace(hour=10, minute=30)
+        if start is None:
+            start = datetime.fromisoformat(today_iso()).replace(hour=10, minute=30)
         self.sim_start = start
         self.now = start
         self.tick_no = 0
@@ -105,7 +105,7 @@ class Engine:
         self.demand_b = DemandModel(np.random.default_rng(seed + 2), self.menu)
         for dm in (self.demand, self.demand_b):
             dm.profile, dm.weekend_boost = self.store.profile, self.store.weekend_boost
-        self.factory = PayloadFactory(seed)
+        self.factory = PayloadFactory(seed, store_id=self.store.id)
         self.detector = StreamAnomalyDetector()
         self.forecaster = DepletionForecaster(n_estimators=40 if FAST_BOOT else 220)
         self.prophet = DemandProphet()
@@ -115,7 +115,7 @@ class Engine:
         self.prophet_fc: pd.DataFrame | None = None
         self.risks: dict = {}
         self.decisions: list = []
-        self.hour_start = start.replace(minute=0)
+        self.hour_start = start.replace(minute=0, second=0, microsecond=0)
         self.hour_usage: dict[str, float] = defaultdict(float)
         self.hour_orders = 0
         self.hour_revenue = 0.0
@@ -205,7 +205,7 @@ class Engine:
             except Exception as exc:
                 log.warning("prophet fit failed: %s", exc)
         run = {"id": str(uuid.uuid4()), "version": self.forecaster.version, "trained_at": iso(now),
-               "model": "LightGBM quantile (p10/p50/p90) + Prophet", "mae": m.mae, "wape": m.wape,
+               "model": "LightGBM quantiles" + (" + Prophet" if self.prophet.model is not None else ""), "mae": m.mae, "wape": m.wape,
                "coverage_p10_p90": m.coverage_p10_p90, "train_rows": m.train_rows, "train_seconds": m.train_seconds,
                "prophet_mape": round(self.prophet.mape, 4) if self.prophet.mape is not None else None}
         self.model_runs.appendleft(run)
@@ -502,7 +502,7 @@ class Engine:
         await self._run_dbt()
         self._forecast()
         if self.hours_since_train >= RETRAIN_EVERY_H and not self.training:
-            asyncio.create_task(self.retrain())
+            await self.retrain()
 
     def _record_pipeline_run(self, *, status: str, started: float, models: int, rows: int,
                              error: str | None = None) -> None:

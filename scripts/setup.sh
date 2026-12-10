@@ -34,6 +34,7 @@ if [ ${#need_apt[@]} -gt 0 ]; then
   fi
 fi
 
+export PATH="$BIN:$PATH"
 if ! command -v uv >/dev/null 2>&1; then
   log "Installing uv"
   curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -42,16 +43,18 @@ export PATH="$BIN:$PATH"
 
 log "Installing Python 3.11 and backend dependencies"
 uv python install 3.11
-uv venv --python 3.11 --clear "$ROOT/backend/.venv"
+uv venv --python 3.11 --allow-existing "$ROOT/backend/.venv"
 uv pip install --python "$ROOT/backend/.venv/bin/python" \
-  -r "$ROOT/backend/requirements.txt" -r "$ROOT/backend/requirements-dev.txt"
+  -r "$ROOT/backend/requirements.txt"
 
-log "Installing pipeline test/dbt dependencies"
-uv venv --python 3.11 --clear "$ROOT/pipeline/.venv"
-uv pip install --python "$ROOT/pipeline/.venv/bin/python" -r "$ROOT/pipeline/requirements.txt"
+if [[ "${1:-}" == "--dev" ]]; then
+  uv pip install --python "$ROOT/backend/.venv/bin/python" -r "$ROOT/backend/requirements-dev.txt"
+  uv venv --allow-existing --python 3.11 "$ROOT/pipeline/.venv"
+  uv pip install --python "$ROOT/pipeline/.venv/bin/python" -r "$ROOT/pipeline/requirements.txt"
+fi
 
 NODE_VERSION="${NODE_VERSION:-24.23.0}"
-if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/^v//;s/\..*//')" -lt 20 ]; then
+if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/^v//;s/\..*//')" -lt 24 ]; then
   log "Installing Node ${NODE_VERSION}"
   case "$(uname -m)" in
     x86_64) node_arch=x64 ;;
@@ -76,7 +79,7 @@ if ! command -v yarn >/dev/null 2>&1; then
 fi
 
 log "Installing frontend dependencies"
-(cd "$ROOT/frontend" && yarn install --frozen-lockfile)
+(cd "$ROOT/frontend" && yarn install --frozen-lockfile && yarn build)
 
 if ! command -v mongod >/dev/null 2>&1; then
   log "Installing MongoDB Community"
@@ -114,4 +117,4 @@ export MONGOD_BIN="$MONGOD_PATH"
 export MONGODB_DATA="$ROOT/.dev/mongo"
 EOF
 
-log "Setup complete. Run: make dev"
+log "Setup complete. Run: bash scripts/dev.sh"

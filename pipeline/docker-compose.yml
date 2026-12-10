@@ -15,13 +15,15 @@ x-aws-env: &aws-env
 services:
   # ---------------------------------------------------------------- storage
   minio:
-    image: minio/minio:RELEASE.2024-10-13T13-34-11Z
+    build:
+      context: ./infra/object-store
+      args: {COMPONENT: minio, REVISION: d10bb7e1b667c2df72c394ef1fa52ab4a6802d0f}
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: admin
       MINIO_ROOT_PASSWORD: password
       MINIO_DOMAIN: minio
-    ports: ["9000:9000", "9001:9001"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
     volumes: [minio-data:/data]
     restart: unless-stopped
     networks:
@@ -29,7 +31,9 @@ services:
         aliases: [warehouse.minio]
 
   minio-init:
-    image: minio/mc:RELEASE.2024-10-08T09-37-26Z
+    build:
+      context: ./infra/object-store
+      args: {COMPONENT: mc, REVISION: cf128de2cf42e763e7bd30c6df8b749fa94e0c10}
     depends_on: [minio]
     restart: on-failure
     entrypoint: >
@@ -45,17 +49,20 @@ services:
       minio-init: {condition: service_completed_successfully}
     environment:
       <<: *aws-env
+      CATALOG_URI: jdbc:sqlite:/tmp/ventory-catalog.db
       CATALOG_WAREHOUSE: s3://warehouse/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
-    ports: ["8181:8181"]
+    volumes: [catalog-data:/tmp]
+    ports: ["127.0.0.1:8181:8181"]
     restart: unless-stopped
 
   # ---------------------------------------------------------------- streaming
   kafka:
     image: apache/kafka:3.8.0
     environment:
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
@@ -67,7 +74,8 @@ services:
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_LOG_RETENTION_HOURS: 48
-    ports: ["29092:29092"]
+    volumes: [kafka-data:/tmp/kraft-combined-logs]
+    ports: ["127.0.0.1:29092:29092"]
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
@@ -80,7 +88,7 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: ventory
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     restart: unless-stopped
 
   producers:
@@ -100,14 +108,14 @@ services:
       <<: *aws-env
       KAFKA_BOOTSTRAP: kafka:9092
       CHECKPOINT_DIR: s3a://warehouse/_checkpoints/merge
-    ports: ["4040:4040"]
+    ports: ["127.0.0.1:4040:4040"]
     restart: unless-stopped
 
   # ---------------------------------------------------------------- analytics
   trino:
     image: trinodb/trino:463
     depends_on: [iceberg-rest]
-    ports: ["8088:8080"]
+    ports: ["127.0.0.1:8088:8080"]
     volumes:
       - ./infra/trino/catalog:/etc/trino/catalog:ro
     restart: unless-stopped
@@ -140,8 +148,10 @@ services:
     environment:
       TRINO_HOST: trino
     command: streamlit run streamlit_app/app.py --server.port 8501 --server.address 0.0.0.0
-    ports: ["8501:8501"]
+    ports: ["127.0.0.1:8501:8501"]
     restart: unless-stopped
 
 volumes:
   minio-data:
+  kafka-data:
+  catalog-data:
