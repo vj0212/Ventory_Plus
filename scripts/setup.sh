@@ -17,15 +17,18 @@ command -v curl >/dev/null 2>&1 || need_apt+=("curl")
 command -v tar >/dev/null 2>&1 || need_apt+=("tar")
 command -v make >/dev/null 2>&1 || need_apt+=("make")
 command -v python3 >/dev/null 2>&1 || need_apt+=("python3")
-if ! (ldconfig -p 2>/dev/null | grep -q libgomp) && \
-   ! find /usr/lib /lib -name 'libgomp.so*' 2>/dev/null | grep -q .; then
+if ! ldconfig -p 2>/dev/null | grep libgomp >/dev/null && \
+   [[ -z "$(find /usr/lib /lib -name 'libgomp.so*' -print -quit 2>/dev/null)" ]]; then
   need_apt+=("libgomp1")   # LightGBM's Linux wheel links against this
 fi
 python3 -c 'import ensurepip' >/dev/null 2>&1 || need_apt+=("python3-venv")
 
 if [ ${#need_apt[@]} -gt 0 ]; then
   log "Installing system packages: ${need_apt[*]}"
-  if command -v sudo >/dev/null 2>&1; then
+  if [[ "$(id -u)" == 0 ]]; then
+    apt-get update -y
+    apt-get install -y "${need_apt[@]}"
+  elif command -v sudo >/dev/null 2>&1; then
     sudo apt-get update -y
     sudo apt-get install -y "${need_apt[@]}"
   else
@@ -111,10 +114,9 @@ fi
 mkdir -p "$ROOT/.dev/mongo"
 MONGOD_PATH="$(command -v mongod || true)"
 [ -x "$BIN/mongod" ] && MONGOD_PATH="$BIN/mongod"
-cat > "$ROOT/scripts/local.env" <<EOF
-export PATH="$BIN:\$PATH"
-export MONGOD_BIN="$MONGOD_PATH"
-export MONGODB_DATA="$ROOT/.dev/mongo"
-EOF
+{
+  printf 'export MONGOD_BIN=%q\n' "$MONGOD_PATH"
+  printf 'export MONGODB_DATA=%q\n' "$ROOT/.dev/mongo"
+} > "$ROOT/scripts/local.env"
 
 log "Setup complete. Run: bash scripts/dev.sh"

@@ -6,10 +6,11 @@ set "ROOT=%CD%"
 
 echo ============================================
 echo  Ventory Yield Engine - Windows setup
-echo  Project: %ROOT%
+echo  Project: "%ROOT%"
 echo ============================================
 echo.
 
+if /i "%~1"=="--use-installed" goto :runtimes
 where winget >nul 2>&1
 if errorlevel 1 (
     echo winget was not found. Install Python 3.11, Node.js 24, MongoDB Community Server
@@ -26,9 +27,9 @@ winget install --id Microsoft.VCRedist.2015+.x64 -e --silent --accept-package-ag
 :runtimes
 set "PATH=%PATH%;C:\Program Files\nodejs;%APPDATA%\npm"
 set "PYTHON="
-where py >nul 2>&1 && set "PYTHON=py -3.11"
+py -3.11 -c "import sys" >nul 2>&1 && set "PYTHON=py -3.11"
 if not defined PYTHON (
-    where python >nul 2>&1 && set "PYTHON=python"
+    python -c "import sys; sys.exit(sys.version_info[:2] != (3,11))" >nul 2>&1 && set "PYTHON=python"
 )
 if not defined PYTHON (
     echo Python was not found. Install Python 3.11 and rerun.

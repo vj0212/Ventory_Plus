@@ -92,9 +92,6 @@ class Engine:
         self.seed = seed
         self.run_id = str(uuid.uuid4())
         self.rng = np.random.default_rng(seed)
-        # Separate stream for substitution choices: the two kitchens must keep their demand
-        # RNG aligned even when one of them substitutes a sold-out dish.
-        self.sub_rng = np.random.default_rng(seed + 4)
         self.alert_queue = []
         self.incident_seq = 0
         self.prevention_watch: dict[str, datetime] = {}
@@ -103,9 +100,8 @@ class Engine:
         self.kitchen = Kitchen(start, np.random.default_rng(seed + 1), par=par, delivery_hour=dh)
         self.baseline = Kitchen(start, np.random.default_rng(seed + 1), par=par, delivery_hour=dh)
         self.demand = DemandModel(np.random.default_rng(seed + 2), self.menu)
-        self.demand_b = DemandModel(np.random.default_rng(seed + 2), self.menu)
-        for dm in (self.demand, self.demand_b):
-            dm.profile, dm.weekend_boost = self.store.profile, self.store.weekend_boost
+        self.demand.profile = self.store.profile
+        self.demand.weekend_boost = self.store.weekend_boost
         self.factory = PayloadFactory(seed, store_id=self.store.id)
         self.detector = StreamAnomalyDetector()
         self.forecaster = DepletionForecaster(n_estimators=40 if FAST_BOOT else 220)
@@ -264,33 +260,38 @@ class Engine:
                                 "partition": 0, "offset": self.offsets[topic], "summary": summary, "amount": amount})
 
     # ------------------------------------------------------------- main tick
-    def _serve(self, kitchen: Kitchen, demand: DemandModel, n: int, state: dict, mults: np.ndarray | None,
+    def _serve(self, kitchen: Kitchen, visits: list[np.ndarray], state: dict, mults: np.ndarray | None,
                record: bool) -> tuple[list[dict], dict[str, float]]:
         usage: dict[str, float] = defaultdict(float)
         payloads: list[dict] = []
-        avail_mask = np.array([1.0 if (state.get(m.id, "ACTIVE") in ("ACTIVE", "PROMOTED") and kitchen.portions_available(m) >= 1)
-                               else 0.0 for m in self.menu])
-        base = demand.base * (mults if mults is not None else 1.0)
-        for _ in range(n):
+        weights = self.demand.base if mults is None else self.demand.base * mults
+        choices = np.cumsum(weights)
+        for visit in visits:
             lines = []
-            for item_id in demand.sample_basket(mults):
-                item = self.menu_by_id[item_id]
-                ok = state.get(item_id, "ACTIVE") in ("ACTIVE", "PROMOTED") and kitchen.portions_available(item) >= 1
-                if not ok:
-                    w = base * avail_mask
-                    if w.sum() > 0 and self.sub_rng.random() < SUBSTITUTION_P:
-                        item = self.menu[int(self.sub_rng.choice(len(self.menu), p=w / w.sum()))]
-                    else:
+            for preference, acceptance, alternative in visit:
+                item = self.menu[int(choices.searchsorted(preference * choices[-1], side="right"))]
+                offered = state.get(item.id, "ACTIVE") in ("ACTIVE", "PROMOTED")
+                if not offered or kitchen.portions_available(item) < 1:
+                    if acceptance >= SUBSTITUTION_P:
                         kitchen.ledger.lost_sales += item.price
                         kitchen.ledger.lost_items += 1
                         continue
+                    # A sale may exhaust an ingredient shared by several dishes.
+                    available = [w if state.get(m.id, "ACTIVE") in ("ACTIVE", "PROMOTED")
+                                 and kitchen.portions_available(m) >= 1 else 0.0
+                                 for m, w in zip(self.menu, weights)]
+                    alternatives = np.cumsum(available)
+                    if alternatives[-1] == 0:
+                        kitchen.ledger.lost_sales += item.price
+                        kitchen.ledger.lost_items += 1
+                        continue
+                    idx = alternatives.searchsorted(alternative * alternatives[-1], side="right")
+                    item = self.menu[int(idx)]
                 disc = self._discount(item.id) if record else 0.0
                 if kitchen.sell(item, disc):
                     lines.append((item, disc))
                     for ing, q in item.recipe.items():
                         usage[ing] += q
-                    if kitchen.portions_available(item) < 1:
-                        avail_mask[self.menu_ids.index(item.id)] = 0.0
                 else:
                     kitchen.ledger.lost_sales += item.price
                     kitchen.ledger.lost_items += 1
@@ -327,16 +328,16 @@ class Engine:
 
         spike = 3.6 if self.spike_until and now < self.spike_until else 1.0
         n = self.demand.sample_order_count(now, dt, spike)
-        n_b = n  # identical footfall; only the menu policy differs
+        visits = [self.demand.sample_visit() for _ in range(n)]
         state = {d.item_id: d.state for d in self.decisions}
         mults = np.array([promo_multiplier(d.discount) if d.state == "PROMOTED" else 1.0
                           for d in sorted(self.decisions, key=lambda d: self.menu_ids.index(d.item_id))]) \
             if self.decisions else None
         rev0, rev0_b = self.kitchen.ledger.revenue, self.baseline.ledger.revenue
-        pos_payloads, usage = self._serve(self.kitchen, self.demand, n, state, mults, record=True)
+        pos_payloads, usage = self._serve(self.kitchen, visits, state, mults, record=True)
         if pos_payloads:
             self._check_contract("pos_transaction", pos_payloads[0])
-        self._serve(self.baseline, self.demand_b, n_b, {}, None, record=False)
+        self._serve(self.baseline, visits, {}, None, record=False)
         self.hour_revenue += self.kitchen.ledger.revenue - rev0
         self.hour_rev_base += self.baseline.ledger.revenue - rev0_b
 

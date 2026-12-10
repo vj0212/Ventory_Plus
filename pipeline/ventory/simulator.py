@@ -197,6 +197,11 @@ class DemandModel:
         lam = expected_orders_per_hour(now, self.profile, self.weekend_boost) * minutes / 60.0 * multiplier
         return int(self.rng.poisson(max(lam, 0.0)))
 
+    def sample_visit(self) -> np.ndarray:
+        """One row per requested item: dish preference, acceptance and substitute preference."""
+        size = int(self.rng.choice(ITEMS_PER_ORDER, p=ITEMS_PER_ORDER_P))
+        return self.rng.random((size, 3))
+
     def sample_basket(self, multipliers: np.ndarray | None = None) -> list[str]:
         k = int(self.rng.choice(ITEMS_PER_ORDER, p=ITEMS_PER_ORDER_P))
         w = self.base if multipliers is None else self.base * multipliers

@@ -18,8 +18,14 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Unit tests (twin, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg)
         run: python -m pytest
-      - name: Real dbt build on DuckDB
-        run: python scripts/run_local_dbt.py --hours 12 --dbt dbt
+      - name: Run standalone launchers from a clean ZIP
+        working-directory: .
+        run: |
+          git archive --format=zip -o "$RUNNER_TEMP/ventory.zip" HEAD
+          unzip -q "$RUNNER_TEMP/ventory.zip" -d "$RUNNER_TEMP/Ventory Plus"
+          bash "$RUNNER_TEMP/Ventory Plus/scripts/replay.sh" 24
+          bash "$RUNNER_TEMP/Ventory Plus/scripts/benchmark.sh" > "$RUNNER_TEMP/benchmark.json"
+          python -c 'import json,sys; assert json.load(open(sys.argv[1]))["rows"] == 3024' "$RUNNER_TEMP/benchmark.json"
 
   backend:
     runs-on: ubuntu-latest
@@ -74,11 +80,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run native replay and benchmark launchers
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare a downloaded copy and local MongoDB
+        shell: pwsh
+        run: |
+          git archive --format=zip -o "$env:RUNNER_TEMP/ventory.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP/ventory.zip" "$env:RUNNER_TEMP/Ventory Plus"
+          if (!(Get-Command mongod -ErrorAction SilentlyContinue)) {
+            curl.exe --fail --retry 3 -o "$env:RUNNER_TEMP/mongo.zip" https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.0.16.zip
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Expand-Archive "$env:RUNNER_TEMP/mongo.zip" "$env:RUNNER_TEMP/mongo"
+            (Get-ChildItem "$env:RUNNER_TEMP/mongo" -Recurse -Filter mongod.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
+          }
+      - name: Run native launchers from the ZIP
         shell: cmd
         run: |
-          call windows\Replay-Ventory.bat 12 <nul || exit /b 1
+          cd /d "%RUNNER_TEMP%\Ventory Plus"
+          call windows\Replay-Ventory.bat 24 <nul || exit /b 1
           call windows\Benchmark-Ventory.bat <nul || exit /b 1
+          call windows\Setup-Ventory.bat --use-installed <nul || exit /b 1
+          call windows\Start-Ventory.bat <nul || exit /b 1
+          curl --fail --silent http://127.0.0.1:8001/ -o NUL || exit /b 1
+          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(3); do { if ((Invoke-RestMethod 'http://127.0.0.1:8001/api/health').booted) { exit 0 }; Start-Sleep 2 } while ((Get-Date) -lt $end); exit 1"
 
   spark-replay:
     runs-on: ubuntu-latest
@@ -95,7 +120,7 @@ jobs:
       - run: python pipeline/integration/replay_spark.py
         env:
           SPARK_LOCAL_IP: 127.0.0.1
-          PYSPARK_SUBMIT_ARGS: --packages org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1 pyspark-shell
+          PYSPARK_SUBMIT_ARGS: --repositories https://repo.maven.apache.org/maven2 --packages org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1 pyspark-shell
 
   dashboard-browser:
     runs-on: ubuntu-latest
