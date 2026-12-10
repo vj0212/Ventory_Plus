@@ -1,0 +1,19 @@
+ventory:
+  target: "{{ env_var('DBT_TARGET', 'trino') }}"
+  outputs:
+    # Docker stack: Trino over the Iceberg REST catalog on MinIO
+    trino:
+      type: trino
+      method: none
+      user: dbt
+      host: "{{ env_var('TRINO_HOST', 'trino') }}"
+      port: 8080
+      database: iceberg
+      schema: analytics
+      threads: 4
+    # Local / CI: DuckDB reading Parquet snapshots exported from the local Iceberg warehouse
+    local:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'target/ventory.duckdb') }}"
+      schema: analytics
+      threads: 4

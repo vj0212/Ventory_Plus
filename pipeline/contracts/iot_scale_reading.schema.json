@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ventory.local/contracts/iot_scale_reading.schema.json",
+  "title": "iot.scale.reading v3",
+  "description": "One smart-scale telemetry sample on the Kafka topic iot.scale.readings.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["event_type", "schema_version", "device_id", "store_id", "ingredient_id",
+               "storage_unit", "weight_kg", "temperature_c", "battery_pct", "rssi_dbm", "event_ts"],
+  "properties": {
+    "event_type": { "const": "iot.scale.reading" },
+    "schema_version": { "const": 3 },
+    "device_id": { "type": "string", "pattern": "^SCL-[A-Z]{2}-[0-9]{2}$" },
+    "store_id": { "type": "string", "minLength": 1 },
+    "ingredient_id": { "type": "string", "minLength": 1 },
+    "storage_unit": { "enum": ["walk-in", "reach-in", "dry"] },
+    "weight_kg": { "type": "number", "minimum": 0, "maximum": 500 },
+    "temperature_c": { "type": "number", "minimum": -30, "maximum": 60 },
+    "battery_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "rssi_dbm": { "type": "integer", "minimum": -120, "maximum": 0 },
+    "firmware": { "type": "string" },
+    "event_ts": { "type": "string", "minLength": 10 }
+  }
+}

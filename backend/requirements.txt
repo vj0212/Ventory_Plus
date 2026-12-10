@@ -1,0 +1,22 @@
+# Runtime dependencies for the live FastAPI engine.
+# Only packages imported by backend/ (directly or through pipeline/ventory) are listed.
+fastapi==0.141.1
+uvicorn[standard]==0.52.1
+pydantic>=2.6,<3
+python-dotenv>=1.0.1
+pymongo==4.18.2
+motor==3.7.1
+httpx>=0.27,<1
+jsonschema>=4.22,<5
+
+# Shared pipeline core (pipeline/ventory)
+numpy>=1.26,<3
+pandas>=2.2,<3
+pyarrow==26.0.1
+lightgbm==4.7.0
+scikit-learn==1.9.1
+prophet==1.5.0
+duckdb==2.0.1
+pyiceberg[sql-sqlite,pyarrow]==0.12.0
+Faker>=30,<41
+tzdata>=2024.2

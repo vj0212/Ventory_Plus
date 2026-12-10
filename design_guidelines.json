@@ -1,0 +1,209 @@
+{
+  "theme": "dark",
+  "archetype": "THE PERFORMANCE PRO & CYBER-PHYSICAL PRECISION",
+  "design_direction": "Ventory Predictive Lakehouse & Live Yield Command Center: Deep obsidian technical console blending cybernetic data streaming with tactile culinary intelligence. High-density telemetric HUD, real-time Kafka/Spark streaming feed, animated pipeline node topologies, LightGBM forecasting curves, and an interactive dynamic digital menu responding synchronously to spoilage and stockout risk models.",
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#090D14",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "border": "#1E293B",
+          "border_subtle": "#111827",
+          "accent_glow": "#10B981"
+        }
+      },
+      {
+        "name": "panel",
+        "kind": "solid",
+        "bg": "#0F172A",
+        "on_bg": "#F1F5F9",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "border": "#334155",
+          "highlight": "#38BDF8",
+          "hover_bg": "#1E293B"
+        }
+      },
+      {
+        "name": "panel_elevated",
+        "kind": "solid",
+        "bg": "#131E35",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#A0ABBA",
+        "roles": {
+          "border": "#3B82F6",
+          "tag_bg": "#064E3B",
+          "tag_text": "#6EE7B7"
+        }
+      },
+      {
+        "name": "inverse",
+        "kind": "solid",
+        "bg": "#F8FAFC",
+        "on_bg": "#090D14",
+        "on_bg_muted": "#475569",
+        "roles": {
+          "border": "#CBD5E1",
+          "accent": "#0284C7"
+        }
+      },
+      {
+        "name": "glass_hud",
+        "kind": "glass",
+        "contrast_against": "#090D14",
+        "guarantee": "backdrop-blur-xl bg-slate-950/80 border border-slate-800/80 shadow-2xl",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "link": "#38BDF8",
+          "error": "#F87171",
+          "success": "#34D399",
+          "warning": "#FBBF24"
+        }
+      },
+      {
+        "name": "anomaly_alert_card",
+        "kind": "solid",
+        "bg": "#1F1216",
+        "on_bg": "#FECDD3",
+        "on_bg_muted": "#FDA4AF",
+        "roles": {
+          "border": "#BE123C",
+          "badge_bg": "#E11D48",
+          "badge_text": "#FFFFFF"
+        }
+      },
+      {
+        "name": "promoted_menu_surface",
+        "kind": "solid",
+        "bg": "#0A201A",
+        "on_bg": "#ECFDF5",
+        "on_bg_muted": "#A7F3D0",
+        "roles": {
+          "border": "#059669",
+          "badge_bg": "#10B981",
+          "badge_text": "#022C22"
+        }
+      },
+      {
+        "name": "hero",
+        "kind": "image",
+        "contrast_against": "#090D14",
+        "guarantee": "scrim: linear-gradient(to right, rgba(9,13,20,0.95) 0%, rgba(9,13,20,0.80) 50%, rgba(9,13,20,0.60) 100%)",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#CBD5E1",
+        "roles": {
+          "link": "#38BDF8",
+          "error": "#F87171",
+          "success": "#34D399"
+        }
+      }
+    ],
+    "accent": "#10B981",
+    "on_accent": "#022C22",
+    "status_tokens": {
+      "nominal": { "color": "#10B981", "bg": "#064E3B", "text": "#A7F3D0" },
+      "streaming": { "color": "#38BDF8", "bg": "#0C4A6E", "text": "#BAE6FD" },
+      "warning": { "color": "#F59E0B", "bg": "#78350F", "text": "#FDE68A" },
+      "critical": { "color": "#EF4444", "bg": "#7F1D1D", "text": "#FECACA" },
+      "ai_optimizing": { "color": "#A855F7", "bg": "#581C87", "text": "#E9D5FF" }
+    }
+  },
+  "typography": {
+    "font_family_heading": "Outfit, sans-serif",
+    "font_family_body": "Plus Jakarta Sans, sans-serif",
+    "font_family_mono": "JetBrains Mono, monospace",
+    "scale_px": {
+      "display": 52,
+      "h1": 40,
+      "h2": 30,
+      "h3": 22,
+      "body": 16,
+      "caption": 14
+    },
+    "rules": {
+      "headings": "font-bold tracking-tight text-slate-100 font-heading",
+      "telemetry_numbers": "font-mono font-semibold tracking-tight tabular-nums",
+      "labels": "text-xs font-semibold uppercase tracking-wider text-slate-400",
+      "body": "text-slate-300 font-normal leading-relaxed text-sm lg:text-base"
+    }
+  },
+  "entry_surfaces": {
+    "/": "command center hero HUD — live telemetry status bar top, split KPI and real-time Kafka event ticker left, pipeline architecture with dynamic menu simulator right"
+  },
+  "grids_and_layouts": {
+    "dashboard_bento": "grid grid-cols-1 md:grid-cols-12 gap-5 p-4 lg:p-6 max-w-7xl mx-auto",
+    "kpi_strip": "grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6",
+    "pipeline_flow_layout": "flex flex-col lg:flex-row items-center justify-between gap-3 p-4 bg-slate-900/90 rounded-xl border border-slate-800",
+    "inventory_grid": "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4",
+    "menu_catalog_grid": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
+  },
+  "motion": {
+    "pulse_indicator": "animate-pulse duration-1000",
+    "stream_ticker": "transition-all duration-300 ease-out",
+    "card_hover": "transition-transform duration-200 hover:-translate-y-1 hover:border-slate-600 shadow-lg",
+    "pipeline_node_active": "animate-[spin_4s_linear_infinite]"
+  },
+  "accessibility": {
+    "wcag_compliance": "WCAG AA with minimum 4.5:1 contrast for all text and numbers against dark obsidian backgrounds",
+    "tabular_figures": "All dynamic metrics must have font-variant-numeric: tabular-nums to prevent visual jittering on live stream update",
+    "data_testid_mandatory": "Every single interactive toggle, simulation button, menu card, anomaly item, and KPI tile must specify a unique data-testid in kebab-case."
+  },
+  "image_urls": {
+    "food_items": [
+      {
+        "category": "menu_items_burgers",
+        "description": "Artisan wagyu and truffle burger on brioche bun",
+        "image_url": "https://images.unsplash.com/photo-1664232802830-592394491fd2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwzfHxnb3VybWV0JTIwcmVzdGF1cmFudCUyMGZvb2QlMjBidXJnZXIlMjBzYWxhZCUyMHN1c2hpJTIwZGlzaHxlbnwwfHx8fDE3OTYxMDg3MjV8MA&ixlib=rb-4.1.0&q=85",
+        "target_component": "frontend/src/components/DigitalMenu.tsx"
+      },
+      {
+        "category": "menu_items_produce_salads",
+        "description": "Organic superfood sprout and microgreens salad",
+        "image_url": "https://images.unsplash.com/photo-1646678257368-8c7ae70890ae?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHw0fHxnb3VybWV0JTIwcmVzdGF1cmFudCUyMGZvb2QlMjBidXJnZXIlMjBzYWxhZCUyMHN1c2hpJTIwZGlzaHxlbnwwfHx8fDE3OTYxMDg3MjV8MA&ixlib=rb-4.1.0&q=85",
+        "target_component": "frontend/src/components/DigitalMenu.tsx"
+      },
+      {
+        "category": "menu_items_crispy_burger",
+        "description": "Gourmet loaded steakhouse burger with seasoned fries",
+        "image_url": "https://images.unsplash.com/photo-1498579485796-98be3abc076e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwyfHxnb3VybWV0JTIwcmVzdGF1cmFudCUyMGZvb2QlMjBidXJnZXIlMjBzYWxhZCUyMHN1c2hpJTIwZGlzaHxlbnwwfHx8fDE3OTYxMDg3MjV8MA&ixlib=rb-4.1.0&q=85",
+        "target_component": "frontend/src/components/DigitalMenu.tsx"
+      },
+      {
+        "category": "dining_experience",
+        "description": "Restaurant customer dining with gourmet meal",
+        "image_url": "https://images.unsplash.com/photo-1736803731051-588e96b9d91d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzF8MHwxfHNlYXJjaHwxfHxnb3VybWV0JTIwcmVzdGF1cmFudCUyMGZvb2QlMjBidXJnZXIlMjBzYWxhZCUyMHN1c2hpJTIwZGlzaHxlbnwwfHx8fDE3OTYxMDg3MjV8MA&ixlib=rb-4.1.0&q=85",
+        "target_component": "frontend/src/components/DiningHero.tsx"
+      }
+    ]
+  },
+  "component_hierarchy": {
+    "header_nav": "frontend/src/components/HeaderNav.tsx",
+    "simulation_controls": "frontend/src/components/SimulationControls.tsx",
+    "kpi_overview": "frontend/src/components/KpiOverview.tsx",
+    "pipeline_architecture": "frontend/src/components/PipelineArchitecture.tsx",
+    "live_event_stream": "frontend/src/components/LiveEventStream.tsx",
+    "inventory_spoilage_radar": "frontend/src/components/InventorySpoilageRadar.tsx",
+    "dynamic_digital_menu": "frontend/src/components/DigitalMenu.tsx",
+    "anomaly_feed": "frontend/src/components/AnomalyFeed.tsx",
+    "business_impact_analytics": "frontend/src/components/BusinessImpactAnalytics.tsx"
+  },
+  "instructions_to_main_agent": [
+    "1. Setup styling: In `frontend/src/index.css`, import `@fontsource-variable/outfit` and `@fontsource-variable/plus-jakarta-sans` and `@fontsource-variable/jetbrains-mono`. Ensure dark theme styling with deep obsidian background (#090D14) and slate borders.",
+    "2. Core Backend & Engine: Implement the simulated Kafka streaming + POS logs + IoT weight sensor aggregator + Iceberg lakehouse state + dbt sales velocity + LightGBM spoilage/stockout predictor in FastAPI routers.",
+    "3. Real-time Simulation Engine: Provide controls to Pause/Resume, adjust speed (1x, 2x, 5x, 10x), Inject Weight Discrepancy (theft/spillage anomaly), Inject Sales Spike, and Trigger Model Retraining.",
+    "4. Interactive Views: Tabs or modular sections for: 'Command Center HUD', 'Predictive Inventory & Spoilage Matrix', 'Pipeline Topology (Kafka→Spark→Iceberg→dbt→LightGBM)', 'Live Digital Menu (Auto-Optimized with badges & pricing)', and 'Business ROI & Waste Reduction Pitch'.",
+    "5. Live Dynamic Menu Reactive Algorithm: Highlighting items with expiring ingredients (PROMOTED 10-30% Spoilage Saver discount in 5% steps) and dimming/marking items nearing sudden stockouts (HIDDEN / LOW STOCK ALERT).",
+    "6. Rich Charts: Use `recharts` for 24-hr sales velocity, ingredient depletion trajectories with confidence intervals, baseline vs optimized waste $ savings, and live event throughput.",
+    "7. Testing Readiness: Add `data-testid` to all action buttons, toggles, filter dropdowns, and status badges (e.g. data-testid='btn-pause-simulation', data-testid='btn-inject-anomaly', data-testid='tab-pipeline', data-testid='menu-item-promo-badge')."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": {
+    "avoid_ai_slop": "Do not center everything or use generic purple gradients. Use tactical obsidian slate with crisp 1px borders, neon emerald/cyan signal lights, and clean JetBrains Mono telemetry counters.",
+    "state_fallback": "Always provide fallback synthetic state if backend streams take time to hydrate, ensuring zero blank pages.",
+    "no_universal_transition": "Never use `transition: all`. Use specific `transition-colors` or `transition-transform` to prevent layout reflow glitches."
+  }
+}

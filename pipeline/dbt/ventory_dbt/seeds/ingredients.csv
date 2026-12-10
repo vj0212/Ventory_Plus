@@ -1,0 +1,15 @@
+ingredient_id,ingredient_name,category,unit,par_level,unit_cost,shelf_life_h,scale_id,storage
+beef,Wagyu Beef Mince,protein,kg,17,22.0,72,SCL-WI-01,walk-in
+chicken,Free-range Chicken Thigh,protein,kg,11,9.5,60,SCL-WI-02,walk-in
+brioche,Brioche Buns,bakery,pcs,150,0.6,46,SCL-DR-01,dry
+cheddar,Aged Cheddar,dairy,kg,4.5,14.0,120,SCL-RI-01,reach-in
+lettuce,Romaine Lettuce,produce,kg,13,4.2,40,SCL-RI-02,reach-in
+tomato,Heirloom Tomato,produce,kg,15,5.5,44,SCL-RI-03,reach-in
+avocado,Hass Avocado,produce,kg,14,7.8,30,SCL-RI-04,reach-in
+greens,Microgreens Mix,produce,kg,5.2,18.0,28,SCL-RI-05,reach-in
+salmon,Atlantic Salmon (sashimi),seafood,kg,18,32.0,30,SCL-WI-03,walk-in
+tuna,Bluefin Tuna Loin,seafood,kg,8,48.0,26,SCL-WI-04,walk-in
+rice,Seasoned Sushi Rice,pantry,kg,26,3.2,14,SCL-DR-02,dry
+burrata,Burrata,dairy,kg,7,26.0,40,SCL-RI-06,reach-in
+milk,Whole Milk,dairy,L,22,1.4,96,SCL-WI-05,walk-in
+yogurt,Greek Yogurt,dairy,kg,9,6.0,110,SCL-WI-06,walk-in

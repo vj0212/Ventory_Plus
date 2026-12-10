@@ -1,0 +1,147 @@
+# Ventory Yield Engine - local enterprise stack (cost-free, all open source)
+#   docker compose up -d --build        -> full pipeline
+#   open http://localhost:8501          -> Streamlit command center
+#   open http://localhost:9001          -> MinIO console (admin / password)
+#   open http://localhost:8080          -> Kafka UI     | http://localhost:8088 -> Trino UI
+name: ventory
+
+x-aws-env: &aws-env
+  AWS_ACCESS_KEY_ID: admin
+  AWS_SECRET_ACCESS_KEY: password
+  AWS_REGION: us-east-1
+  S3_ENDPOINT: http://minio:9000
+  ICEBERG_REST_URI: http://iceberg-rest:8181
+
+services:
+  # ---------------------------------------------------------------- storage
+  minio:
+    image: minio/minio:RELEASE.2024-10-13T13-34-11Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password
+      MINIO_DOMAIN: minio
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+    restart: unless-stopped
+    networks:
+      default:
+        aliases: [warehouse.minio]
+
+  minio-init:
+    image: minio/mc:RELEASE.2024-10-08T09-37-26Z
+    depends_on: [minio]
+    restart: on-failure
+    entrypoint: >
+      /bin/sh -c "until mc alias set local http://minio:9000 admin password; do
+                    echo 'waiting for minio...'; sleep 2;
+                  done &&
+                  mc mb --ignore-existing local/warehouse &&
+                  mc anonymous set none local/warehouse && echo 'bucket ready'"
+
+  iceberg-rest:
+    image: tabulario/iceberg-rest:1.6.0
+    depends_on:
+      minio-init: {condition: service_completed_successfully}
+    environment:
+      <<: *aws-env
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+    ports: ["8181:8181"]
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- streaming
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 48
+    ports: ["29092:29092"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      retries: 15
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    depends_on: [kafka]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: ventory
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports: ["8080:8080"]
+    restart: unless-stopped
+
+  producers:
+    build: {context: ., dockerfile: infra/python/Dockerfile}
+    command: python -m producers.stream_emitter --bootstrap kafka:9092 --speed 10
+    depends_on:
+      kafka: {condition: service_healthy}
+    environment: {<<: *aws-env}
+    restart: unless-stopped
+
+  spark-streaming:
+    build: {context: ., dockerfile: infra/spark/Dockerfile}
+    depends_on:
+      kafka: {condition: service_healthy}
+      iceberg-rest: {condition: service_started}
+    environment:
+      <<: *aws-env
+      KAFKA_BOOTSTRAP: kafka:9092
+      CHECKPOINT_DIR: s3a://warehouse/_checkpoints/merge
+    ports: ["4040:4040"]
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- analytics
+  trino:
+    image: trinodb/trino:463
+    depends_on: [iceberg-rest]
+    ports: ["8088:8080"]
+    volumes:
+      - ./infra/trino/catalog:/etc/trino/catalog:ro
+    restart: unless-stopped
+
+  dbt:
+    build: {context: ., dockerfile: infra/python/Dockerfile}
+    depends_on: [trino]
+    working_dir: /app/dbt/ventory_dbt
+    environment:
+      DBT_TARGET: trino
+      TRINO_HOST: trino
+      DBT_PROFILES_DIR: /app/dbt/ventory_dbt
+    command: >
+      sh -c "sleep 60 && dbt deps --quiet || true; while true; do dbt seed --quiet && dbt build --exclude resource_type:seed; sleep 300; done"
+    restart: unless-stopped
+
+  ml-engine:
+    build: {context: ., dockerfile: infra/python/Dockerfile}
+    depends_on: [trino, dbt]
+    environment:
+      <<: *aws-env
+      TRINO_HOST: trino
+      LOOP_SECONDS: "120"
+    command: python -m ml.run_engine
+    restart: unless-stopped
+
+  streamlit:
+    build: {context: ., dockerfile: infra/python/Dockerfile}
+    depends_on: [trino]
+    environment:
+      TRINO_HOST: trino
+    command: streamlit run streamlit_app/app.py --server.port 8501 --server.address 0.0.0.0
+    ports: ["8501:8501"]
+    restart: unless-stopped
+
+volumes:
+  minio-data:

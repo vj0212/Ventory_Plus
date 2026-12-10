@@ -1,0 +1,68 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Unit tests (twin, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg)
+        run: python -m pytest
+      - name: Real dbt build on DuckDB
+        run: python scripts/run_local_dbt.py --hours 12 --dbt dbt
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - name: API tests (in-process, mocked Mongo + email)
+        run: python -m pytest
+      - name: Import sanity
+        run: python -c "import server"
+        env:
+          MONGO_URL: mongodb://localhost:27017
+          DB_NAME: ci
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Yarn 1 to a user-writable prefix
+        run: |
+          npm config set prefix "$HOME/.local"
+          npm install --global yarn@1.22.22
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: yarn install --frozen-lockfile
+      - name: Typecheck
+        run: yarn typecheck
+      - name: Production build
+        run: yarn build
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f pipeline/docker-compose.yml config -q

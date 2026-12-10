@@ -1,0 +1,57 @@
+version: 2
+
+sources:
+  - name: bronze
+    database: "{{ 'iceberg' if target.type == 'trino' else target.database }}"
+    schema: bronze
+    description: Raw Kafka payloads landed by Spark Structured Streaming into Iceberg on MinIO.
+    tables:
+      - name: pos_order_lines
+        meta:
+          external_location: "read_parquet('{{ env_var('VENTORY_EXPORT_DIR', 'target/export') }}/pos_order_lines.parquet')"
+      - name: iot_scale_readings
+        meta:
+          external_location: "read_parquet('{{ env_var('VENTORY_EXPORT_DIR', 'target/export') }}/iot_scale_readings.parquet')"
+  - name: silver
+    database: "{{ 'iceberg' if target.type == 'trino' else target.database }}"
+    schema: silver
+    description: POS x IoT reconciliation rows written by the Spark foreachBatch MERGE.
+    tables:
+      - name: merged_inventory_events
+        meta:
+          external_location: "read_parquet('{{ env_var('VENTORY_EXPORT_DIR', 'target/export') }}/merged_inventory_events.parquet')"
+
+models:
+  - name: stg_pos_order_lines
+    description: Deduplicated, typed POS order lines (one row per sold portion).
+    columns:
+      - name: line_id
+        tests: [unique, not_null]
+      - name: item_id
+        tests:
+          - not_null
+          - relationships: {to: ref('menu_items'), field: item_id}
+  - name: stg_iot_scale_readings
+    description: Cleaned smart-scale telemetry with physically impossible values removed.
+    columns:
+      - name: device_id
+        tests: [not_null]
+  - name: stg_merged_inventory_events
+    columns:
+      - name: ingredient_id
+        tests: [not_null]
+  - name: dim_menu_economics
+    description: Per-item theoretical COGS and contribution margin from the recipe BOM.
+    columns:
+      - name: item_id
+        tests: [unique, not_null]
+  - name: fct_hourly_sales_velocity
+    description: Hourly units, orders and revenue per menu item with a 3h rolling velocity.
+    columns:
+      - name: event_hour
+        tests: [not_null]
+  - name: fct_inventory_depletion
+    description: Hourly theoretical vs measured depletion per ingredient, variance and hours of cover.
+    columns:
+      - name: ingredient_id
+        tests: [not_null]

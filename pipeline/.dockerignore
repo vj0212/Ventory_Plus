@@ -1,0 +1,12 @@
+**/__pycache__
+**/*.pyc
+.venv
+.pytest_cache
+.lakehouse
+dbt/ventory_dbt/target
+dbt/ventory_dbt/logs
+dbt/ventory_dbt/.user.yml
+tests
+.env
+.git
+.dev

@@ -1,0 +1,18 @@
+item_id,item_name,category,price,popularity
+smash_burger,Classic Smash Burger,Burgers,16.0,1.5
+truffle_wagyu,Truffle Wagyu Burger,Burgers,24.0,1.0
+crispy_chicken,Crispy Chicken Burger,Burgers,17.0,1.2
+caesar,Grilled Chicken Caesar,Salads,15.0,0.9
+avocado_bowl,Avocado Superfood Bowl,Salads,16.0,0.8
+burrata_caprese,Burrata Caprese,Salads,18.0,0.7
+salmon_nigiri,Salmon Nigiri (6pc),Sushi,14.0,1.1
+spicy_tuna,Spicy Tuna Roll,Sushi,17.0,1.0
+rainbow_roll,Rainbow Roll,Sushi,21.0,0.8
+poke_bowl,Salmon Poke Bowl,Bowls,19.0,1.1
+milkshake,Vanilla Bean Milkshake,Sweets,8.0,0.9
+parfait,Greek Yogurt Parfait,Sweets,9.0,0.7
+chicken_avo_bowl,Chicken Avocado Rice Bowl,Bowls,15.0,1.2
+salmon_hand_roll,Salmon Avocado Hand Roll,Sushi,9.0,1.2
+kids_slider,Kids Cheeseburger Sliders,Burgers,11.0,1.0
+family_platter,Family Sushi Platter (24pc),Sushi,56.0,0.45
+iced_latte,Iced Vanilla Latte,Sweets,6.5,1.3

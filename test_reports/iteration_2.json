@@ -1,0 +1,143 @@
+{
+  "iteration": 2,
+  "passed": 18,
+  "failed": 0,
+  "bugs": [],
+  "action_items": [],
+  "retest_needed": false,
+  "notes": [
+    "This iteration covers the new multi-store / alerting / planner feature set added since iteration 1 (which covered the single-store Command Center/Inventory/Menu/Pipeline/Impact MVP, all re-verified here and still passing).",
+    "Managed-email integration: this app does not gate email behind login (no auth in the app at all), so the signed-in/signed-out 401/403 checks from the integration instructions do not apply - noted as not-applicable rather than skipped silently. Verified instead: EMERGENT_EMAIL_KEY is set (`env | grep -c ^EMERGENT_EMAIL_KEY=` -> 1, never printed), the route does not accept to/html/subject overrides (routes take no body at all - store is a query param only), and emailer/email_guard.py enforces absolute-https hrefs, no <form>/<input>, and app-domain footer (read, not altered). Real sends were kept to 2 total this iteration (1 shift report for 'suburb', 1 anomaly alert for 'airport') - both via the backend test suite, well under the 3-send budget and the app's own ~10/10min cap.",
+    "GET /api/stores briefly returned booted=false for all 3 stores on the very first poll of this session (backend had just restarted; seed_facts says boot takes 20-40s) - transient, not a bug; confirmed booted=true on immediate retry and the formal pytest run.",
+    "Shift-report email dialog's 'Email to manager' button itself was not clicked in the browser check to avoid a 3rd real send in the same iteration as the backend test already exercises POST /api/report/shift/email end-to-end (200 sent + 429 repeat); the dialog's button, recipient text and fields were all verified visible and wired to the right testids.",
+    "Kafka/Spark/MinIO/Trino docker stack is not run in this pod per spec_deviations; verified via the in-process engine only, as instructed."
+  ],
+  "checks": [
+    {
+      "criterion": "Store switcher compares 3 locations / GET /api/stores returns 3 booted entries",
+      "name": "test_tscheck_stores_and_snapshot.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "pytest: GET /api/stores -> 200, 3 entries {downtown,airport,suburb} all booted=true; GET /api/snapshot?store=mars -> 404"
+    },
+    {
+      "criterion": "Store switcher compares 3 locations (UI)",
+      "name": "stores-page-fleet-comparison",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "/stores shows store-card-downtown/airport/suburb, store-waste-reduction-downtown, fleet-waste-chart, fleet-revenue-chart, fleet-profile-chart all visible"
+    },
+    {
+      "criterion": "Store switcher compares 3 locations (header select)",
+      "name": "store-switcher-changes-snapshot",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "store-switcher options include Downtown Loop/Airport Terminal B/Lakeside Suburb; selecting 'airport' fired GET /api/snapshot?store=airport -> 200, select value updated to airport"
+    },
+    {
+      "criterion": "Unknown store is rejected",
+      "name": "test_tscheck_stores_and_snapshot.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "covered in same file: GET /api/snapshot?store=mars -> 404"
+    },
+    {
+      "criterion": "Manager alert on critical anomaly",
+      "name": "test_tscheck_manager_alert.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /api/sim/inject?store=airport {kind:shrinkage, ingredient_id:salmon} -> 200; polled GET /api/alerts for ~19s until a new log entry {kind:anomaly_alert, status:sent} appeared with cooldown_seconds>0"
+    },
+    {
+      "criterion": "Manager alert on critical anomaly (Command Center panel)",
+      "name": "manager-alerts-status-panel-visible",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "manager-alerts-status panel visible, masked recipient text matches /@/, alert-log-entry rows present"
+    },
+    {
+      "criterion": "Shift report onscreen",
+      "name": "test_tscheck_shift_report.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "GET /api/report/shift?store=suburb -> 200 with waste_saved, promotions_run, stockouts_prevented, revenue, margin_uplift, lost_sales_avoided, store_name; GET with store=mars -> 404"
+    },
+    {
+      "criterion": "Shift report onscreen (dialog)",
+      "name": "shift-report-dialog-shows-fields",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "btn-shift-report opens shift-report-dialog with report-waste-saved, report-promotions, report-stockouts-prevented, report-recipient and btn-email-shift-report all visible"
+    },
+    {
+      "criterion": "Shift report email (send + 60s rate limit)",
+      "name": "test_tscheck_shift_report.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /api/report/shift/email?store=suburb -> 200 {status:'sent'}; immediate second call for same store -> 429"
+    },
+    {
+      "criterion": "What-if planner",
+      "name": "test_tscheck_whatif.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "POST /api/whatif {store_id:downtown, days:3, category_mult:{seafood:0.8}, delivery_hour:6} -> 200 with current/proposed plans; POST with days:30 -> 422; POST with store_id:mars -> 404"
+    },
+    {
+      "criterion": "What-if planner (UI flow)",
+      "name": "whatif-planner-flow",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "Set planner-cat-seafood slider to 0.8, planner-delivery-hour option, btn-run-whatif fired POST /api/whatif -> 200; whatif-results shows whatif-waste/revenue/margin/stockouts tiles and whatif-waste-chart/whatif-stockout-chart"
+    },
+    {
+      "criterion": "Existing MVP still works - API contracts",
+      "name": "test_tscheck_api_contracts.py",
+      "lane": "backend",
+      "status": "passed",
+      "evidence": "8 passed (re-run): snapshot 200, forecast 200/404, sim/control bad speed 400, sim/inject bad kind 422, lakehouse/query non-select 400, impact 200, model 200"
+    },
+    {
+      "criterion": "Existing MVP still works - Command Center",
+      "name": "command-center-live-dashboard",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "re-run: kpi-events-ingested advanced 1,527 -> 1,583 within the wait window"
+    },
+    {
+      "criterion": "Existing MVP still works - Inventory",
+      "name": "inventory-stockout-forecast",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "re-run: 14 ingredient cards, forecast chart with ETA text on click"
+    },
+    {
+      "criterion": "Existing MVP still works - Digital Menu",
+      "name": "menu-digital-reactive-states",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "re-run: PROMOTED/ACTIVE/SOLD_OUT dish states rendered, filters and reasoning toggle worked"
+    },
+    {
+      "criterion": "Existing MVP still works - Pipeline",
+      "name": "pipeline-topology-and-sql-console",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "re-run: 8 pipeline nodes, Iceberg/dbt/model metrics text present, Retrain click worked"
+    },
+    {
+      "criterion": "Existing MVP still works - Business Impact",
+      "name": "business-impact-ab-metrics",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "re-run: revenue %, margin and 28 chart elements rendered"
+    },
+    {
+      "criterion": "Existing MVP still works - public preview ingress",
+      "name": "preview-url-command-center-smoke",
+      "lane": "browser",
+      "status": "passed",
+      "evidence": "re-run: the hosted preview loaded Command Center live"
+    }
+  ]
+}
