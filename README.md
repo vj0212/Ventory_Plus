@@ -402,23 +402,7 @@ The current repository already covers the core of a modern AI-enabled data platf
 
 ---
 
-## 14. CV bullets
 
-Copy-paste ready:
-
-- Built **Ventory Yield Engine**, a real-time lakehouse + ML menu-optimisation platform (FastAPI, React 19, Kafka, Spark Structured Streaming, Iceberg, Trino, dbt, LightGBM, Prophet) with **one shared Python domain core across two runtimes**.
-- Designed a **counterfactual A/B simulator** for 3 restaurant profiles, **14 perishable SKUs**, FIFO lots, Poisson demand and expiry-aware menus; a representative 4-day run cut waste **67%** ($425 → $138) and raised revenue **19%**.
-- Implemented **quantile LightGBM (p10/p50/p90) + Prophet** forecasting with a minute-level stockout ETA, 10–30% spoilage-saver pricing, margin-protection hiding and automatic purchase orders.
-- Built **6 dbt models + 10 data tests** (`PASS=19` with seeds), **25 pipeline tests** and **28 hermetic API tests**; CI runs pytest, a real dbt build, frontend typecheck/build and compose validation.
-- Built an **in-process data-platform control plane**: catalog, column-level lineage, **18 data-quality checks per dbt run**, **versioned JSON-Schema data contracts**, pipeline run history, SLOs and a model card, exposed at `/api/platform` and rendered in the UI without adding Airflow/Great Expectations/lineage servers.
-- Engineered an **automatic + manual manager-alert pipeline**: critical anomaly → dedupe/cooldown queue → **Gmail/SMTP**, HTTP gateway or offline outbox, with a runtime-editable recipient, anti-phishing validation, idempotency keys, MongoDB audit log, a 90-second incident drill and a one-click delivery test.
-- Delivered a **7-screen React 19 / TypeScript command center** with 1.2 s live polling, typed API contracts, and graceful offline degradation.
-- Hardened the public SQL console by disabling DuckDB external access and enforcing a statement/function allowlist; containerised the full stack with health checks and a one-command local setup.
-
-> Numbers are from the bundled synthetic simulation and the test suites in this repository; they are reproducible with `make test` and the three store profiles, not field measurements.
-
----
-
-## 15. License
+## 14. License
 
 Add a license of your choice (MIT/Apache-2.0 recommended) before publishing. Menu photographs are loaded from Unsplash; check Unsplash’s terms if you redistribute them.
