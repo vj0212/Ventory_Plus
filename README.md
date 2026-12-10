@@ -4,6 +4,8 @@ When tuna is close to expiry, which dish should a kitchen promote, at what disco
 
 ![Command Center showing an offline scale, manager email drill and a Spicy Tuna Roll discounted from $17 to $15.30](docs/screenshots/Ventory_Command_Center.webp)
 
+[Read the illustrated stakeholder guide (PDF)](For%20stakeholder/Ventory-Stakeholder-Guide.pdf)
+
 ## What changed in a reproducible shift?
 
 In a **24-hour Downtown Loop replay** starting 2 March 2026 at 10:30 (seed **42**), the optimiser discounted surplus, protected scarce ingredients and replenished stock early. A tuna discrepancy was injected halfway through the shift.
@@ -38,10 +40,10 @@ The dashboard opens at **http://127.0.0.1:8001/**. Stop it with Ctrl+C or `windo
 | **Digital Menu** | See which dishes are promoted, hidden, sold out or available. Inspect price, portions, margin and the reason for each action. The tuna roll above gets a **10%** discount because **0.6 kg** of tuna is at risk. |
 | **Pipeline** | Trace POS and scale data through reconciliation and hourly marts. Inspect data quality, model runs and Iceberg snapshots, or query the local warehouse with read-only SQL. |
 | **Business Impact and Stores** | Compare waste, margin, lost sales and promotions against the reactive kitchen. Switch among **3 stores** with different menus and demand patterns to see where a policy helps. |
-| **What-If Planner** | Change stock targets by category and move the delivery time. Replay **1–7 days** across **3 demand scenarios**, and compare both models side by side before applying a plan. |
+| **What-If Planner** | Change stock targets by category and move the delivery time. Replay **1–7 days** across **3 demand scenarios**, and compare three ingredient forecasters side by side before applying a plan. |
 | **Shift Report** | Review orders, promotions, prevented stockouts, anomalies and margin uplift for the selected store. Use **Email to manager** to send the summary. |
 
-**Compare a decision.** In **What-If Planner**, choose a store, adjust a stock target or delivery hour, and run the projection. The grouped bars show **2 models × 2 plans** against identical customer orders. Switch the metric between gross margin, waste, lost sales, revenue, purchase cost and stockout hours. Select either model for the ingredient breakdown. Menu prices stay fixed so the comparison isolates forecast-driven emergency ordering. To use a model live, open **Spoilage Matrix → Live forecast model for this store**. Each store starts with LightGBM when the server starts.
+**Compare a decision.** The planner evaluates **3 models × 2 plans** against identical customer draws and fixed prices. Select typical (p50) or high (p90) hourly demand for emergency ordering. Compare margin, waste, lost sales, revenue, purchases and ingredient stockout hours in the chart and table, then inspect the ingredient breakdown. Applying a plan changes stock targets and delivery time. Choose the store’s live forecaster separately in **Spoilage Matrix**. LightGBM is the startup default.
 
 **Try a live manager alert.** In **Command Center → Manager drill**, choose **Shrinkage / theft** or **Cooler failure**, select an ingredient, and click **Inject & email now**. The next critical detection at that store triggers an immediate alert. Routine critical alerts are batched to at most **one email every 5 minutes**, with a **30-minute** repeat window per problem. The default transport saves messages to `.dev/outbox`. Configure SMTP for inbox delivery, then use **Save recipient** and **Test email** to verify the route.
 
@@ -60,44 +62,64 @@ The dashboard opens at **http://127.0.0.1:8001/**. Stop it with Ctrl+C or `windo
 
 </details>
 
-## How the architecture works
+## How data reaches a manager
 
 ```mermaid
 flowchart TD
-    Twin["Simulated POS and smart scales"] --> Local["Local per-store engine"]
-    Twin --> Kafka["Kafka topics"]
-    Local --> UI["FastAPI and React · MongoDB operational records"]
-    Local --> Ice["Local Iceberg snapshots"]
-    Ice --> Replay["Parquet export · dbt on DuckDB"]
-    Kafka --> Spark["Spark Structured Streaming"]
-    Spark --> Lake["Iceberg on MinIO"]
-    Lake --> SQL["Trino and dbt marts"]
-    SQL --> Worker["ML worker"]
-    Worker --> Gold["Gold decisions served through Streamlit"]
+    Events["Python and Faker · simulated tickets and scale readings"]
+    Events --> Local["Local engine · three store profiles"]
+    Events --> Replay["Seeded single-store replay"]
+    Events --> Kafka["Docker Compose · Kafka event log"]
+    Local --> App["FastAPI and React · decisions and planner"]
+    Local --> Records["MongoDB records and local Iceberg snapshots"]
+    Replay --> Export["Iceberg → Parquet → dbt on DuckDB"]
+    Kafka --> Spark["Spark Structured Streaming · event-time reconciliation"]
+    Spark --> Ice["Iceberg tables on MinIO"]
+    Ice --> SQL["Trino and dbt · hourly marts"]
+    SQL --> Worker["LightGBM and Prophet worker"]
+    Worker --> Gold["Gold decision tables → Streamlit"]
 ```
 
-The laptop dashboard runs three stores in-process with sequential model startup. The standalone replay builds the same six SQL models with the dbt CLI. The single-kitchen Compose deployment runs the broker, streaming processor and object store as separate services. Both paths share the recipe catalog, forecasting code and optimiser.
+The laptop engine processes events in memory and runs the shared SQL locally. The standalone replay builds the six models with the dbt CLI. The distributed path uses Kafka for replayable input, Spark for late and duplicate events, Iceberg for versioned tables, and Trino for SQL access to object storage. A late reading changes both its own weight difference and its successor’s. Recomputing the affected minutes keeps the same stock movement from being counted twice.
 
-### From a scale reading to a decision
+### How a forecast becomes a decision
 
 ```mermaid
 flowchart TD
-    Sales["POS portions × recipe quantity"] --> Compare["Compare expected and measured usage"]
-    Scale["Scale weight change in ingredient units"] --> Compare
-    Compare --> Incident["Investigate unexplained depletion"]
-    Compare --> Hour["Ingredient-hour usage and closing stock"]
-    Hour --> Forecast["36-hour consumption forecast"]
-    Forecast --> Risk["Check arrival times and lot expiry"]
+    POS["Tickets × recipe portions"] --> Reconcile["Compare expected and measured usage"]
+    Scale["Scale readings"] --> Reconcile
+    Reconcile --> Alert["Discrepancy rules → manager alert"]
+    Usage["Completed hourly ingredient usage"] --> Select["Live ingredient model · LightGBM, Calendar or Poisson"]
+    Orders["Hourly order counts"] --> Select
+    Orders --> Prophet["Full mode · Prophet → 24-hour store traffic"]
+    Select --> Risk["36-hour depletion bands + lots + timed deliveries"]
     Risk --> Menu["Promote surplus or protect scarce stock"]
-    Risk --> Order["Simulate an emergency order"]
+    Risk --> PO["Simulated emergency order"]
+    Usage --> Planner["Planner · fit all three at the same cutoff"]
+    Orders --> Planner
+    Planner --> Compare["Matched demand → current vs proposed ledgers"]
 ```
 
-**Why event time matters.** A late scale reading changes its own depletion estimate and the next reading's estimate. Spark recomputes the affected minutes and updates the alert. Business keys make retries safe. The hourly mart uses the last observed stock level so a late-hour delivery appears in closing inventory.
+A lot-level expiry check estimates how much stock will remain unsold. When several dishes compete for a scarce ingredient, the optimiser protects the highest margin per unit. It checks inbound orders at their scheduled times: a 14:40 delivery cannot cover a 14:10 shortage. Anomaly rules separately check unexplained usage, sustained cooler temperature, demand spikes and missing scale readings.
 
-**Why forecast ranges matter.** LightGBM learns from demand lags and rolling averages. Calendar quantiles estimate consumption from the same ingredient, hour and weekday/weekend group. Both supply low, median and high forecasts to the same inventory policy. The policy walks consumption forward to each scheduled arrival, so a **14:40** delivery cannot cover a **14:10** shortage. Full mode also fits Prophet to store order volume. When several dishes need scarce beef, the optimiser protects the dish earning the highest margin per unit of beef.
+## Which forecast fits the decision?
 
-## How well does the forecast work?
+| Method | Prediction and design choice |
+|---|---|
+| **LightGBM quantiles** | Boosted trees learn ingredient usage from hour, weekday, lagged consumption and rolling averages. Separate low, median and high estimates feed depletion and reorder decisions. |
+| **Calendar quantiles** | Estimate usage from the same ingredient, hour and weekday/weekend group. Sparse groups fall back to broader history. This makes a recurring lunch rush easy to explain. |
+| **Poisson regression** | Fit hourly order counts, convert forecast traffic to ingredient quantities using observed usage per order and a recipe-based prior, then use recent held-out errors to estimate uncertainty. |
+| **Prophet** | Models daily and weekly patterns in store-wide orders and forecasts the next **24 hours**. It supports the live traffic outlook in full mode and is fitted in the Docker worker. Compact laptop launchers skip Prophet. Set `VENTORY_FAST_BOOT=0` before dashboard startup to enable it. |
 
-Across **3 stores × 2 forecast origins × 36 hours × 14 ingredients = 3,024 held-out predictions**, calendar quantiles recorded **21.67% cost-weighted WAPE**, compact LightGBM **28.10%**, and repeating the same hour from the previous week **27.48%**. Lower is better. Weighting errors by ingredient cost puts kilograms of tuna and individual buns on a common dollar scale. The nominal 80% intervals covered **72.62%** of observations for calendar quantiles and **74.60%** for LightGBM. Both underestimated uncertainty on these synthetic histories. The replay's margin gain measures the combined ordering and menu policy.
+**Cost-weighted forecast error** divides the dollar value of absolute ingredient errors by actual ingredient usage at cost. Lower is better. The 36-hour benchmark covers **3 stores × 2 start dates × 14 ingredients**. The planning benchmark evaluates three start dates per store, at each horizon, on synthetic histories.
 
-**Verification.** The repository includes **30 pipeline tests**, **29 API tests**, a **22-node dbt build** (3 seeds, 6 models, 13 tests), a Spark/Iceberg replay for late and duplicate readings, native Windows replay and benchmark checks, and Chromium tests for store switching, menu explanations and model comparison. [CI results](https://github.com/vj0212/Ventory_Plus/actions/workflows/ci.yml) · [Verification guide](test_reports/README.md) · [MIT license](LICENSE)
+| Forecast horizon | Ingredient-hours | LightGBM | Calendar | Poisson | Same hour last week |
+|---|---:|---:|---:|---:|---:|
+| 24 hours | 3,024 | 29.30% | **23.97%** | 24.39% | 31.66% |
+| 36 hours | 3,024 | 28.10% | **21.67%** | 23.40% | 27.48% |
+| 72 hours | 9,072 | 29.37% | **24.20%** | 24.49% | 31.58% |
+| 7 days | 21,168 | 28.95% | 24.75% | **24.46%** | 29.88% |
+
+Calendar led on shorter horizons. At seven days, Poisson’s nominal 80% band contained **79.61%** of observations, versus **71.49%** for Calendar and **76.51%** for LightGBM. These scores measure forecast quality. The shift replay measures the combined effect of ordering and menu decisions. [Per-store benchmark results](test_reports/forecast_benchmark.json)
+
+**Verification.** Seven CI jobs cover **31 pipeline tests**, **29 API tests**, a **22-node dbt build** (3 seeds, 6 models, 13 tests), Spark/Iceberg replay, Compose configuration, frontend build, native Windows replay and benchmark launchers, and Chromium dashboard journeys. [CI results](https://github.com/vj0212/Ventory_Plus/actions/workflows/ci.yml) · [Verification guide](test_reports/README.md) · [MIT license](LICENSE)
