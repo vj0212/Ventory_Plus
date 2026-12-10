@@ -4,8 +4,8 @@ import { Snowflake, Thermometer, Truck, WifiOff } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { EmptyState, Label, Panel, RiskBar } from "@/components/hud";
 import { dayHHmm, hhmm, hoursLabel, money, num } from "@/lib/format";
-import { useForecast, useSnapshot } from "@/lib/hooks";
-import type { InventoryItem, InventoryStatus } from "@/lib/types";
+import { useForecast, useSelectForecastModel, useSnapshot } from "@/lib/hooks";
+import type { ForecastModel, InventoryItem, InventoryStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const STATUS: Record<InventoryStatus, { label: string; cls: string }> = {
@@ -80,6 +80,7 @@ function IngredientCard({ it, selected, onSelect }: { it: InventoryItem; selecte
 
 function ForecastPanel({ ingredientId }: { ingredientId: string }) {
   const { data, isError } = useForecast(ingredientId);
+  const selectModel = useSelectForecastModel();
   const fc = data && !isError ? data : undefined;
   const rows = (fc?.points ?? []).map((p) => ({
     ...p,
@@ -91,7 +92,7 @@ function ForecastPanel({ ingredientId }: { ingredientId: string }) {
   return (
     <Panel
       testId="forecast-panel"
-      kicker={`LightGBM quantile · model v${fc?.model_version ?? "-"}`}
+      kicker={fc?.forecast_model === "calendar" ? "Calendar quantiles" : `LightGBM quantiles · v${fc?.model_version ?? "-"}`}
       title={fc ? `${fc.name} - depletion forecast` : "Depletion forecast"}
       action={
         fc && (
@@ -104,6 +105,13 @@ function ForecastPanel({ ingredientId }: { ingredientId: string }) {
         )
       }
     >
+      <label className="flex items-center gap-2 text-sm text-slate-300">Live forecast model for this store
+        <select className="rounded bg-slate-900 p-2" disabled={!fc || selectModel.isPending}
+          value={fc?.forecast_model ?? "lightgbm"} onChange={(e) => selectModel.mutate(e.target.value as ForecastModel)}>
+          <option value="lightgbm">LightGBM quantiles</option>
+          <option value="calendar">Calendar quantiles</option>
+        </select>
+      </label>
       {rows.length ? (
         <div className="h-[300px]" data-testid="forecast-chart">
           <ResponsiveContainer width="100%" height="100%">
@@ -125,8 +133,10 @@ function ForecastPanel({ ingredientId }: { ingredientId: string }) {
         <EmptyState>Forecast loading…</EmptyState>
       )}
       <p className="mt-3 text-[12px] leading-relaxed text-slate-400">
-        A global LightGBM model (lags 1/24/48/168h, rolling means, hour/day) predicts hourly depletion with p10/p50/p90 heads. Cumulative p50 usage is walked against
-        on-hand stock plus inbound POs to pin down the exact minute stock hits zero.
+        {fc?.forecast_model === "calendar"
+          ? "Calendar quantiles use past consumption for this ingredient at the same hour on weekdays or weekends."
+          : "LightGBM learns hourly consumption from lagged demand, rolling averages and calendar features."}
+        {" "}Median consumption, on-hand stock and inbound orders determine the projected stockout time.
       </p>
     </Panel>
   );

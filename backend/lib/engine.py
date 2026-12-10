@@ -27,7 +27,7 @@ from ventory.anomaly import MergedRow, StreamAnomalyDetector  # noqa: E402
 from ventory.catalog import INGREDIENT_BY_ID, INGREDIENTS  # noqa: E402
 from ventory.contracts import contract_summary, validate_payload  # noqa: E402
 from ventory.dbt_runner import run_project, seed_frames  # noqa: E402
-from ventory.forecasting import DemandProphet, DepletionForecaster, synthesize_history  # noqa: E402
+from ventory.forecasting import DemandProphet, DepletionForecaster, calendar_forecast, synthesize_history  # noqa: E402
 from ventory.generators import PayloadFactory  # noqa: E402
 from ventory.lakehouse import Lakehouse, local_catalog  # noqa: E402
 from ventory.optimizer import assess_ingredient, decide_menu  # noqa: E402
@@ -76,6 +76,7 @@ class Engine:
         self.lakehouse: Lakehouse | None = None
         self.lakehouse_stats: list[dict] = []
         self.booted = False
+        self.forecast_model = "lightgbm"
         self.reset(seed=store.seed, start=start)
 
     # ------------------------------------------------------------------ setup
@@ -212,7 +213,8 @@ class Engine:
         return run
 
     def _forecast(self) -> None:
-        self.forecast_df = self.forecaster.forecast(self.hist, self.now, horizon=36)
+        predict = calendar_forecast if self.forecast_model == "calendar" else self.forecaster.forecast
+        self.forecast_df = predict(self.hist, self.now, horizon=36)
         if self.prophet.model is not None:
             self.prophet_fc = self.prophet.forecast(self.now, horizon=24)
 
@@ -761,7 +763,7 @@ class Engine:
             "lost_sales": round(L.lost_sales, 2), "baseline_lost_sales": round(B.lost_sales, 2),
             "events_ingested": self.events_total, "events_per_sec": round(self.eps, 1),
             "active_anomalies": len(active), "promoted_items": promoted, "hidden_items": hidden,
-            "model_wape": cur["wape"] if cur else None,
+            "model_wape": cur["wape"] if cur and self.forecast_model == "lightgbm" else None,
         }
         return {
             "status": {"running": self.running, "speed": self.speed, "speeds": SPEEDS, "tick": self.tick_no,
@@ -864,8 +866,9 @@ class Engine:
             {"id": "dbt", "name": "Transformations", "tech": "dbt-core models", "status": "nominal" if self.dbt_runs else "waiting",
              "metric": f"{len(self.dbt_runs)}", "metric_label": f"models · {dbt_ms:.0f} ms",
              "detail": "stg → dim_menu_economics → fct_hourly_sales_velocity, fct_inventory_depletion"},
-            {"id": "ml", "name": "Forecasting", "tech": "LightGBM quantile + Prophet", "status": "training" if self.training else "nominal",
-             "metric": f"v{cur['version']}" if cur else "-", "metric_label": f"WAPE {cur['wape'] * 100:.1f}%" if cur else "untrained",
+            {"id": "ml", "name": "Forecasting", "tech": ("Calendar quantiles" if self.forecast_model == "calendar" else "LightGBM quantiles"), "status": "training" if self.training else "nominal",
+             "metric": "24h" if self.forecast_model == "calendar" else (f"v{cur['version']}" if cur else "-"),
+             "metric_label": "weekday/weekend buckets" if self.forecast_model == "calendar" else (f"WAPE {cur['wape'] * 100:.1f}%" if cur else "untrained"),
              "detail": "p10/p50/p90 hourly depletion → exact stockout ETA"},
             {"id": "optimizer", "name": "Menu Optimiser", "tech": "Spoilage-risk algorithm", "status": "ai_optimizing",
              "metric": f"{kpis['promoted_items']}↑ {kpis['hidden_items']}↓", "metric_label": "promoted / hidden",
@@ -899,7 +902,7 @@ class Engine:
         return {"ingredient_id": ing.id, "name": ing.name, "unit": ing.unit, "on_hand": round(self.kitchen.on_hand(ing.id), 3),
                 "stockout_at": iso(r.stockout_at) if r and r.stockout_at else None,
                 "stockout_at_p90": iso(r.stockout_at_p90) if r and r.stockout_at_p90 else None,
-                "next_delivery_at": iso(self.next_delivery()), "model_version": self.forecaster.version, "points": pts}
+                "next_delivery_at": iso(self.next_delivery()), "model_version": self.forecaster.version, "forecast_model": self.forecast_model, "points": pts}
 
     def impact_report(self) -> dict:
         L, B = self.kitchen.ledger, self.baseline.ledger

@@ -5,6 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import numpy as np
+import pandas as pd
+
+from .forecasting import DepletionForecaster, calendar_forecast
+from .optimizer import REORDER_WINDOW_H, emergency_order_size
 
 from .catalog import INGREDIENTS, MENU, MenuItem
 from .simulator import DELIVERY_HOUR, DemandModel, Kitchen
@@ -13,7 +17,7 @@ STEP_MIN = 10
 
 
 def simulate_plan(start: datetime, days: int, seed: int, par: dict[str, float], delivery_hour: int,
-                  profile: list[float] | None, weekend_boost: float, menu: list[MenuItem]) -> dict:
+                  profile: list[float] | None, weekend_boost: float, menu: list[MenuItem], order_checks=None) -> dict:
     k = Kitchen(start, np.random.default_rng(seed), par=par, delivery_hour=delivery_hour)
     d = DemandModel(np.random.default_rng(seed + 1), menu)
     d.profile, d.weekend_boost = profile, weekend_boost
@@ -24,6 +28,12 @@ def simulate_plan(start: datetime, days: int, seed: int, par: dict[str, float], 
     for _ in range(int(days * 24 * 60 / STEP_MIN)):
         now += timedelta(minutes=STEP_MIN)
         k.step_logistics(now)
+        if order_checks and now in order_checks:
+            for ing_id, near_demand, delivery_demand in order_checks[now]:
+                stock = k.on_hand(ing_id)
+                if near_demand > stock and not k.pending_qty(ing_id):
+                    qty = emergency_order_size(delivery_demand - stock, par[ing_id])
+                    k.place_po(ing_id, qty, now)
         for _ in range(d.sample_order_count(now, STEP_MIN)):
             sold = False
             for item_id in d.sample_basket():
@@ -49,7 +59,7 @@ def run_whatif(start: datetime, *, days: int, global_mult: float, category_mult:
                delivery_hour: int, profile: list[float] | None, weekend_boost: float,
                menu: list[MenuItem] | None = None, base_par: dict[str, float] | None = None,
                current_par: dict[str, float] | None = None, current_delivery_hour: int = DELIVERY_HOUR,
-               seeds=(11, 23, 37)) -> dict:
+               seeds=(11, 23, 37), forecast=None) -> dict:
     """`base_par` is the store's default par (the proposal's multipliers apply to it); `current_par` and
     `current_delivery_hour` describe the plan the store is running right now."""
     menu = menu or MENU
@@ -57,9 +67,10 @@ def run_whatif(start: datetime, *, days: int, global_mult: float, category_mult:
     current = current_par or dict(base)
     proposed = {i.id: round(base[i.id] * global_mult * category_mult.get(i.category, 1.0), 3) for i in INGREDIENTS}
     runs = {"current": [], "proposed": []}
+    checks = {hour: hourly_order_checks(forecast, start, days, hour) for hour in {delivery_hour, current_delivery_hour}}
     for seed in seeds:  # same customers for both plans, averaged over several demand draws
-        runs["current"].append(simulate_plan(start, days, seed, current, current_delivery_hour, profile, weekend_boost, menu))
-        runs["proposed"].append(simulate_plan(start, days, seed, proposed, delivery_hour, profile, weekend_boost, menu))
+        runs["current"].append(simulate_plan(start, days, seed, current, current_delivery_hour, profile, weekend_boost, menu, checks[current_delivery_hour]))
+        runs["proposed"].append(simulate_plan(start, days, seed, proposed, delivery_hour, profile, weekend_boost, menu, checks[delivery_hour]))
 
     def avg(plan: str) -> dict:
         rs = runs[plan]
@@ -79,3 +90,28 @@ def run_whatif(start: datetime, *, days: int, global_mult: float, category_mult:
                          "current_stockout_h": cur["by_ingredient"][i.id]["stockout_hours"],
                          "proposed_stockout_h": prop["by_ingredient"][i.id]["stockout_hours"]} for i in INGREDIENTS],
     }
+
+def hourly_order_checks(forecast, start, days, delivery_hour):
+    """Forecast consumption before a shortage check and before the next scheduled delivery."""
+    if forecast is None:
+        return {}
+    wide = forecast.pivot(index="ts", columns="ingredient_id", values="p50").sort_index()
+    cumulative = np.vstack([np.zeros(len(wide.columns)), wide.to_numpy().cumsum(axis=0)])
+    checks = {}
+    for h in range(1, days * 24):
+        now = start + timedelta(hours=h)
+        until_delivery = (delivery_hour - now.hour) % 24 or 24
+        near = min(until_delivery, int(REORDER_WINDOW_H))
+        checks[now] = list(zip(wide.columns, cumulative[h + near] - cumulative[h],
+                               cumulative[h + until_delivery] - cumulative[h]))
+    return checks
+
+
+def compare_models(start: datetime, history: pd.DataFrame, estimators: int, **plan) -> dict:
+    """Fit at a shared origin; vary only the forecast across paired replenishment runs."""
+    past = history[history.ts < start]
+    model = DepletionForecaster(n_estimators=estimators)
+    model.fit(past, now=start)
+    horizon = plan["days"] * 24 + 24
+    return {name: run_whatif(start, forecast=predict(past, start, horizon), **plan)
+            for name, predict in (("lightgbm", model.forecast), ("calendar", calendar_forecast))}

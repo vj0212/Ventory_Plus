@@ -215,3 +215,28 @@ class DemandProphet:
         fc = self.model.predict(fut)
         return pd.DataFrame({"ts": fc["ds"], "yhat": fc["yhat"].clip(lower=0),
                              "lower": fc["yhat_lower"].clip(lower=0), "upper": fc["yhat_upper"].clip(lower=0)})
+
+
+def calendar_forecast(hist: pd.DataFrame, origin: datetime, horizon: int = 36) -> pd.DataFrame:
+    """Empirical conditional quantiles by ingredient, hour and weekday/weekend in this store."""
+    start = pd.Timestamp(origin).floor("h")
+    past = hist.loc[hist.ts < start].copy()
+    if past.empty:
+        raise ValueError("Calendar forecast requires completed hourly history")
+    past["hour"] = past.ts.dt.hour
+    past["weekend"] = past.ts.dt.dayofweek >= 5
+    grid = pd.MultiIndex.from_product(
+        [pd.date_range(start, periods=horizon, freq="h"), INGREDIENT_IDS],
+        names=["ts", "ingredient_id"],
+    ).to_frame(index=False)
+    grid["hour"] = grid.ts.dt.hour
+    grid["weekend"] = grid.ts.dt.dayofweek >= 5
+    bands = ["p10", "p50", "p90"]
+    # Back off to hour, then ingredient alone when a calendar bucket is missing.
+    for keys in (["ingredient_id", "hour", "weekend"], ["ingredient_id", "hour"], ["ingredient_id"]):
+        stats = past.groupby(keys).qty.quantile([0.1, 0.5, 0.9]).unstack()
+        stats.columns = bands
+        values = grid[keys].join(stats, on=keys)[bands]
+        grid[bands] = grid[bands].fillna(values) if "p50" in grid else values
+    grid[bands] = grid[bands].fillna(0.0).clip(lower=0)
+    return grid[["ts", "ingredient_id", *bands]]

@@ -25,3 +25,16 @@ def test_whatif_same_plan_is_identical_and_cuts_reduce_waste():
                       profile=p.profile, weekend_boost=p.weekend_boost, seeds=(1,))
     assert lean["proposed"]["waste_value"] < lean["current"]["waste_value"]
     assert lean["proposed"]["purchases"] < lean["current"]["purchases"]
+
+
+def test_forecast_changes_reorders_under_identical_plan_and_demand():
+    import pandas as pd
+    from ventory.catalog import INGREDIENTS
+    start = datetime(2026, 3, 2, 6)
+    keys = pd.MultiIndex.from_product([pd.date_range(start, periods=48, freq="h"), [i.id for i in INGREDIENTS]],
+                                      names=["ts", "ingredient_id"]).to_frame(index=False)
+    args = dict(days=1, global_mult=1, category_mult={}, delivery_hour=6, profile=None, weekend_boost=1, seeds=(11,))
+    low = run_whatif(start, forecast=keys.assign(p50=0), **args)
+    high = run_whatif(start, forecast=keys.assign(p50=100), **args)
+    assert high["proposed"]["purchases"] > low["proposed"]["purchases"]
+    assert high["current"] == high["proposed"]

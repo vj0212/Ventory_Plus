@@ -6,7 +6,7 @@ import { EmptyState, Label, Panel } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { money, num, signedMoney } from "@/lib/format";
 import { usePlan, usePlanActions, useWhatIf } from "@/lib/hooks";
-import type { PlanInput } from "@/lib/types";
+import type { ForecastModel, PlanResult } from "@/lib/types";
 import { STORE_OPTIONS } from "@/lib/store-context";
 
 const CATEGORIES = ["protein", "seafood", "produce", "dairy", "bakery", "pantry"];
@@ -34,13 +34,23 @@ export default function Planner() {
   const run = useWhatIf();
   const plan = usePlan(storeId).data;
   const { apply, revert } = usePlanActions(storeId);
-  const [tested, setTested] = useState<PlanInput | null>(null);
-  const r = run.data && tested && tested.store_id === storeId ? run.data : undefined;
+  const [detailModel, setDetailModel] = useState<ForecastModel>("lightgbm");
+  const [metric, setMetric] = useState<keyof PlanResult>("gross_margin");
+  const tested = run.variables;
+  const matches = tested?.store_id === storeId && tested.days === days && tested.global_mult === globalMult
+    && tested.delivery_hour === hour && CATEGORIES.every(c => tested.category_mult[c] === cats[c]);
+  const result = matches && run.data?.store_id === storeId ? run.data : undefined;
+  const r = result?.projections[detailModel];
+  const metrics = { gross_margin: "Gross margin ($)", waste_value: "Waste ($)", lost_sales: "Lost sales ($)",
+    revenue: "Revenue ($)", purchases: "Purchases ($)", stockout_hours: "Ingredient stockout hours" };
+  const comparison = Object.entries(result?.projections ?? {}).map(([key, projection]) => ({
+    model: key === "calendar" ? "Calendar quantiles" : "LightGBM quantiles",
+    current: projection.current[metric], proposed: projection.proposed[metric],
+  }));
   const changedCats = plan ? Object.entries(plan.category_mult).filter(([, v]) => v !== 1) : [];
   const project = () => {
-    const body: PlanInput = { store_id: storeId, global_mult: globalMult, category_mult: cats, delivery_hour: hour };
-    setTested(body);
-    run.mutate({ ...body, days });
+    const body = { store_id: storeId, global_mult: globalMult, category_mult: cats, delivery_hour: hour };
+    run.mutate({ ...body, days, compare_models: true });
   };
   const d = r ? { waste: r.proposed.waste_value - r.current.waste_value, revenue: r.proposed.revenue - r.current.revenue, margin: r.proposed.gross_margin - r.current.gross_margin, so: r.proposed.stockout_hours - r.current.stockout_hours } : null;
   const chart = (r?.ingredients ?? []).map((i) => ({ name: i.name.split(" ")[0], current: i.current_waste, proposed: i.proposed_waste, cur_so: i.current_stockout_h, prop_so: i.proposed_stockout_h }));
@@ -106,16 +116,38 @@ export default function Planner() {
         <div className="space-y-5 xl:col-span-8">
           {r && d ? (
             <>
+              <Panel kicker="Matched simulation · 3 demand seeds" title="Forecast model comparison" testId="model-comparison">
+                <p className="mb-3 text-sm text-slate-400">Both models see the same store history, orders and delivery schedule. Their median forecasts drive hourly emergency-order checks. Menu prices stay fixed in this experiment.</p>
+                <label className="text-sm text-slate-300">Comparison metric
+                  <select className={selectCls} value={metric} onChange={e => setMetric(e.target.value as keyof PlanResult)}>
+                    {Object.entries(metrics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  </select>
+                </label>
+                <div className="h-52">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={comparison}>
+                      <XAxis dataKey="model" /><YAxis /><Tooltip {...tt} /><Legend />
+                      <Bar dataKey="current" name="Current plan" fill="#64748B" />
+                      <Bar dataKey="proposed" name="Proposed plan" fill="#10B981" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <label className="text-sm text-slate-300">Model for the detailed results below
+                  <select className={selectCls} value={detailModel} onChange={e => setDetailModel(e.target.value as ForecastModel)}>
+                    <option value="lightgbm">LightGBM quantiles</option><option value="calendar">Calendar quantiles</option>
+                  </select>
+                </label>
+              </Panel>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="whatif-results">
                 <KpiTile testId="whatif-waste" label="Waste change" tone={d.waste <= 0 ? "good" : "bad"} value={signedMoney(d.waste)} sub={`${money(r.current.waste_value)} → ${money(r.proposed.waste_value)}`} />
                 <KpiTile testId="whatif-revenue" label="Revenue change" tone={d.revenue >= 0 ? "good" : "bad"} value={signedMoney(d.revenue)} sub={`${money(r.current.revenue)} → ${money(r.proposed.revenue)}`} />
                 <KpiTile testId="whatif-margin" label="Gross margin change" tone={d.margin >= 0 ? "good" : "bad"} value={signedMoney(d.margin)} sub={`purchases ${money(r.current.purchases)} → ${money(r.proposed.purchases)}`} />
-                <KpiTile testId="whatif-stockouts" label="Stockout hours" tone={d.so <= 0 ? "good" : "bad"} value={`${d.so >= 0 ? "+" : ""}${num(d.so, 1)}h`} sub={`${num(r.current.stockout_hours, 1)}h → ${num(r.proposed.stockout_hours, 1)}h · ${r.elapsed_ms}ms`} />
+                <KpiTile testId="whatif-stockouts" label="Stockout hours" tone={d.so <= 0 ? "good" : "bad"} value={`${d.so >= 0 ? "+" : ""}${num(d.so, 1)}h`} sub={`${num(r.current.stockout_hours, 1)}h → ${num(r.proposed.stockout_hours, 1)}h · ${result?.elapsed_ms}ms`} />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3" data-testid="apply-plan-bar">
-                <p className="text-[13px] text-slate-300">Happy with this projection? Make it the live ordering plan for {STORE_OPTIONS.find((s) => s.id === storeId)?.name}. Deliveries and auto-POs follow it until you revert.</p>
+                <p className="text-[13px] text-slate-300">Apply these stock targets and delivery time to {STORE_OPTIONS.find((s) => s.id === storeId)?.name}. Choose its live model separately in Spoilage Matrix.</p>
                 <Button data-testid="btn-apply-plan" disabled={apply.isPending || !tested} className="bg-emerald-500 text-emerald-950 transition-colors hover:bg-emerald-400"
-                  onClick={() => tested && apply.mutate(tested)}>
+                  onClick={() => tested && apply.mutate({ store_id: storeId, global_mult: tested.global_mult, category_mult: tested.category_mult, delivery_hour: tested.delivery_hour })}>
                   <CheckCircle2 className="size-4" /> {apply.isPending ? "Applying…" : "Apply this plan"}
                 </Button>
               </div>
