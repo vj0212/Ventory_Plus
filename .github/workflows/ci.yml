@@ -74,6 +74,7 @@ jobs:
       - run: docker compose -f pipeline/docker-compose.yml config -q
 
   windows-replay:
+    timeout-minutes: 20
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,16 +95,37 @@ jobs:
             Expand-Archive "$env:RUNNER_TEMP/mongo.zip" "$env:RUNNER_TEMP/mongo"
             (Get-ChildItem "$env:RUNNER_TEMP/mongo" -Recurse -Filter mongod.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
           }
-      - name: Run native launchers from the ZIP
+      - name: Replay and benchmark from the ZIP
         shell: cmd
         run: |
           cd /d "%RUNNER_TEMP%\Ventory Plus"
           call windows\Replay-Ventory.bat 24 <nul || exit /b 1
           call windows\Benchmark-Ventory.bat <nul || exit /b 1
+      - name: Build the Windows dashboard from the ZIP
+        shell: cmd
+        run: |
+          cd /d "%RUNNER_TEMP%\Ventory Plus"
           call windows\Setup-Ventory.bat --use-installed <nul || exit /b 1
-          call windows\Start-Ventory.bat <nul || exit /b 1
-          curl --fail --silent http://127.0.0.1:8001/ -o NUL || exit /b 1
-          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(3); do { if ((Invoke-RestMethod 'http://127.0.0.1:8001/api/health').booted) { exit 0 }; Start-Sleep 2 } while ((Get-Date) -lt $end); exit 1"
+      - name: Start the Windows dashboard and verify readiness
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Ventory Plus'
+          Set-Location $root
+          try {
+            cmd /d /c 'call windows\Start-Ventory.bat <nul'
+            if ($LASTEXITCODE) { throw "Start-Ventory.bat exited with $LASTEXITCODE" }
+            $end = (Get-Date).AddMinutes(3)
+            while (!(Invoke-RestMethod 'http://127.0.0.1:8001/api/health').booted) {
+              if ((Get-Date) -gt $end) { throw 'Dashboard did not finish training' }
+              Start-Sleep 2
+            }
+            if ((Invoke-WebRequest 'http://127.0.0.1:8001/').StatusCode -ne 200) { throw 'Missing dashboard' }
+          } finally {
+            # Release the runner's output handles held by the two background services.
+            Get-CimInstance Win32_Process | Where-Object {
+              $_.Name -in @('python.exe','mongod.exe') -and $_.CommandLine -like "*$root*"
+            } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          }
 
   spark-replay:
     runs-on: ubuntu-latest
