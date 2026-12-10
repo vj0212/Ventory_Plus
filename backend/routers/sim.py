@@ -11,10 +11,10 @@ from datetime import datetime
 from lib.dates import today_iso
 from lib.engine import SPEEDS
 from lib.hub import get_hub
-from ventory.planner import run_whatif
+from ventory.planner import compare_models, run_whatif
 from ventory.stores import STORE_BY_ID
 from models.sim import (ActionOut, AlertStatus, AnomalyOut, ControlIn, DrillIn, EmailLogEntry, ImpactOut, IngredientForecast,
-                        InjectIn, MaintenanceIn, MaintenanceOut, ManagerEmailIn, ModelOut, ModelRun, PlanIn, PlanOut,
+                        InjectIn, MaintenanceIn, MaintenanceOut, ManagerEmailIn, ModelSelection, ModelOut, ModelRun, PlanIn, PlanOut,
                         PlatformOut, QueryIn, QueryOut, ShiftReport, Snapshot, StoreSummary, WhatIfIn, WhatIfOut)
 from ventory.catalog import INGREDIENT_BY_ID
 
@@ -129,6 +129,18 @@ async def inject(body: InjectIn, store: str = DEFAULT_STORE):
     return ActionOut(ok=True, message=eng.inject(body.kind, body.ingredient_id))
 
 
+@router.post("/model/select", response_model=ModelSelection)
+async def select_model(body: ModelSelection, store: str = DEFAULT_STORE):
+    eng = get_engine(store)
+    if not eng.booted or eng.training:
+        raise HTTPException(status_code=409, detail="Wait for model training to finish")
+    if eng.forecast_model != body.forecast_model:
+        eng.forecast_model = body.forecast_model
+        eng._forecast()
+        eng._optimise()
+    return body
+
+
 @router.post("/model/retrain", response_model=ModelRun)
 async def retrain(store: str = DEFAULT_STORE):
     run = await get_engine(store).retrain()
@@ -223,9 +235,20 @@ async def whatif(body: WhatIfIn):
     eng = get_engine(body.store_id)
     start = datetime.fromisoformat(today_iso()).replace(hour=6)
     t0 = time.perf_counter()
-    res = await asyncio.to_thread(run_whatif, start, days=body.days, global_mult=body.global_mult,
-                                  category_mult=body.category_mult, delivery_hour=body.delivery_hour,
-                                  profile=profile.profile, weekend_boost=profile.weekend_boost, menu=eng.menu,
-                                  base_par=eng.base_par, current_par=eng.current_par(),
-                                  current_delivery_hour=eng.plan["delivery_hour"])
-    return {"store_id": body.store_id, **res, "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}
+    plan = dict(days=body.days, global_mult=body.global_mult, category_mult=body.category_mult,
+                delivery_hour=body.delivery_hour, profile=profile.profile, weekend_boost=profile.weekend_boost,
+                menu=eng.menu, base_par=eng.base_par, current_par=eng.current_par(),
+                current_delivery_hour=eng.plan["delivery_hour"])
+    projections = {}
+    if body.compare_models:
+        if not eng.booted:
+            raise HTTPException(status_code=409, detail="Store is still starting")
+        start = eng.now.replace(minute=0, second=0, microsecond=0)
+        selected = eng.forecast_model
+        projections = await asyncio.to_thread(compare_models, start, eng.hist.copy(),
+                                              eng.forecaster.params["n_estimators"], **plan)
+        res = projections[selected]
+    else:
+        res = await asyncio.to_thread(run_whatif, start, **plan)
+    return {"store_id": body.store_id, **res, "projections": projections,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}

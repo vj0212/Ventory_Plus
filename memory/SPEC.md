@@ -28,8 +28,8 @@
 The local command center assumes a trusted operator and binds to loopback by default.
 
 ## Tests
-- `cd pipeline && .venv/bin/python -m pytest`: 28 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
-- `cd backend && .venv/bin/python -m pytest`: 28 hermetic API tests (TestClient + mongomock-motor + stubbed email; no live server).
+- `cd pipeline && .venv/bin/python -m pytest`: 30 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
+- `cd backend && .venv/bin/python -m pytest`: 29 hermetic API tests (TestClient + mongomock-motor + stubbed email; no live server).
 - `cd pipeline && .venv/bin/python scripts/run_local_dbt.py --hours 24 --dbt .venv/bin/dbt`: real dbt build (6 models + 3 seeds + 13 data tests, `PASS=22`).
 - Local dashboard: run the setup and start launchers in [SETUP.md](../SETUP.md). FastAPI serves the built UI and API together on port 8001. Vite on 3000 is optional for frontend development.
 - The Playwright suite in `tests/e2e/` opens the built dashboard, switches stores and inspects a menu decision. See [verification records](../test_reports/README.md) for reproduction commands.
@@ -40,3 +40,5 @@ The local command center assumes a trusted operator and binds to loopback by def
 - **Manager alerts**: critical anomalies from any store are queued. The hub sends at most 1 email / 5 min to `MANAGER_EMAIL` (backend/.env) through the email adapter (`backend/emailer.py`). `EMAIL_MODE=auto` prefers `SMTP_*` (Gmail App Password), then `EMAIL_BASE` + `EMAIL_API_KEY`, else writes `.html` + `.json` to `.dev/outbox`; `smtp`, `outbox`, `http` and `disabled` are explicit modes. There is a manual drill (`POST /api/alerts/drill`, bypasses dedupe/cooldown for 90 s) and a delivery test (`POST /api/alerts/test`, UI **Test email**). `GET /api/alerts` → masked recipient, email_mode, pending, cooldown, `email_log` (Mongo).
 - **Shift report**: `GET /api/report/shift?store=` covers the current sim day vs the reactive baseline (waste saved, promotions run, stockouts prevented, revenue, margin uplift, lost sales avoided, anomalies). `POST /api/report/shift/email?store=` emails it (429 if sent less than 60 s ago per store). UI: `btn-shift-report` dialog → `Email to manager`.
 - **What-if planner**: `POST /api/whatif` {store, days 1-7, global_mult, category_mult, delivery_hour} replays the same customers on the current vs proposed plan (`pipeline/ventory/planner.py`). `/planner` page.
+
+- **Forecast selection**: The Spoilage Matrix selects LightGBM or empirical calendar quantiles per store using `POST /api/model/select?store=`. The planner requests `compare_models: true` for matched current/proposed projections for both models. Both use the same history cutoff, three demand seeds, delivery rules and fixed menu prices.

@@ -90,3 +90,14 @@ def test_unobserved_expiry_does_not_trigger_discount(t0):
     lots = [Lot(8, t0, t0 + timedelta(hours=72))]
     risk = assess_ingredient(ing, lots, _flat_fc(t0, ing.id, 0.01), t0, t0 + timedelta(hours=8), [])
     assert risk.expected_waste_qty == 0
+
+
+def test_calendar_buckets_exclude_future_and_keep_quantiles_ordered(t0):
+    from ventory.forecasting import calendar_forecast
+    origin = t0.replace(minute=0)
+    history = pd.DataFrame({"ts": [origin - timedelta(days=d) for d in (7, 14, 21, 0)],
+                            "ingredient_id": "rice", "qty": [1, 2, 9, 1000]})
+    fc = calendar_forecast(history, origin, 2)
+    rice = fc[fc.ingredient_id == "rice"]
+    assert rice.p50.tolist() == [2, 2]
+    assert (fc.p10 <= fc.p50).all() and (fc.p50 <= fc.p90).all()

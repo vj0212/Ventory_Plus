@@ -165,7 +165,15 @@ class ForecastPoint(BaseModel):
     projected_stock: Optional[float] = None
 
 
+ForecastModel = Literal["lightgbm", "calendar"]
+
+
+class ModelSelection(BaseModel):
+    forecast_model: ForecastModel
+
+
 class IngredientForecast(BaseModel):
+    forecast_model: ForecastModel
     ingredient_id: str
     name: str
     unit: str
@@ -511,6 +519,7 @@ class PlanOut(BaseModel):
 
 
 class WhatIfIn(BaseModel):
+    compare_models: bool = False
     store_id: str = "downtown"
     days: int = Field(default=3, ge=1, le=7)
     global_mult: float = Field(default=1.0, ge=0.3, le=2.0)
@@ -539,10 +548,14 @@ class WhatIfIngredient(BaseModel):
     proposed_stockout_h: float
 
 
-class WhatIfOut(BaseModel):
-    store_id: str
+class PlanProjection(BaseModel):
     days: int
     current: PlanResult
     proposed: PlanResult
     ingredients: list[WhatIfIngredient]
+
+
+class WhatIfOut(PlanProjection):
+    store_id: str
+    projections: dict[ForecastModel, PlanProjection] = Field(default_factory=dict)
     elapsed_ms: float

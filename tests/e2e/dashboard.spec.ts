@@ -27,3 +27,27 @@ test('manager switches stores and inspects an airport menu decision', async ({ p
   await page.getByTestId('toggle-algorithm-overlay').getByRole('checkbox').click();
   await expect(reason).toBeVisible();
 });
+
+test('manager selects a live forecast and compares matched ordering plans', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/inventory');
+  const live = page.getByLabel('Live forecast model for this store');
+  await expect(live).toBeEnabled({ timeout: 150_000 });
+  await live.selectOption('calendar');
+  await expect(page.getByText(/Calendar quantiles use past consumption/)).toBeVisible({ timeout: 30_000 });
+  await live.selectOption('lightgbm');
+  await expect(live).toHaveValue('lightgbm');
+
+  await page.goto('/planner');
+  const days = page.getByTestId('planner-days');
+  await days.selectOption('1');
+  await page.getByTestId('btn-run-whatif').click();
+  const comparison = page.getByTestId('model-comparison');
+  await expect(comparison).toBeVisible({ timeout: 60_000 });
+  await expect(comparison.locator('.recharts-bar')).toHaveCount(2);
+  await page.getByLabel('Comparison metric').selectOption('stockout_hours');
+  await page.getByLabel('Model for the detailed results below').selectOption('calendar');
+  await expect(page.getByTestId('whatif-waste')).toBeVisible();
+  await days.selectOption('2');
+  await expect(comparison).toHaveCount(0);
+});

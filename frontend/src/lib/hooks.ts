@@ -15,6 +15,7 @@ import type {
   WhatIfResult,
   Impact,
   IngredientForecast,
+  ForecastModel,
   InjectKind,
   MaintenanceResult,
   ModelReport,
@@ -141,6 +142,19 @@ export function useSetManagerEmail() {
     onSuccess: (r) => {
       toast.success(r.message);
       qc.invalidateQueries({ queryKey: ["alerts"] });
+    },
+    onError: (e) => toast.error(errMessage(e)),
+  });
+}
+
+export function useSelectForecastModel() {
+  const store = useStoreId();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (model: ForecastModel) => apiPost("/model/select?store=" + store, { forecast_model: model }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["forecast", store] });
+      qc.invalidateQueries({ queryKey: ["snapshot", store] });
     },
     onError: (e) => toast.error(errMessage(e)),
   });

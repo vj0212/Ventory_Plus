@@ -106,7 +106,7 @@ export default function Pipeline() {
     <div className="space-y-5" data-testid="pipeline-page">
       <div>
         <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-emerald-400">Architecture</p>
-        <h1 className="mt-1 font-heading text-3xl font-bold tracking-tight lg:text-[36px]">Kafka → Spark → Iceberg → dbt → LightGBM</h1>
+        <h1 className="mt-1 font-heading text-3xl font-bold tracking-tight lg:text-[36px]">Kafka → Spark → Iceberg → dbt → Forecasting</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-400">
           Live telemetry from every stage. The Docker stack in the repo runs the same contracts on real Kafka, Spark, MinIO and Trino.
         </p>
@@ -211,7 +211,7 @@ export default function Pipeline() {
           )}
         </Panel>
 
-        <Panel testId="model-panel" className="xl:col-span-7" kicker={`LightGBM + Prophet · v${cur?.version ?? "-"}`} title="Forecasting model">
+        <Panel testId="model-panel" className="xl:col-span-7" kicker={`${cur?.model ?? "LightGBM"} · v${cur?.version ?? "-"}`} title="Training diagnostics">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[
               ["WAPE", cur ? pct(cur.wape * 100) : "-", "model-wape"],

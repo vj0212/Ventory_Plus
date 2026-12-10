@@ -67,6 +67,10 @@ def _cumulative(fc: pd.DataFrame, now: datetime, until: datetime, col: str = "p5
     return total
 
 
+def emergency_order_size(need: float, par: float) -> float:
+    return round(min(max(need, par * 0.2), par * 0.5), 3)
+
+
 def assess_ingredient(ing: Ingredient, lots: list[Lot], fc: pd.DataFrame, now: datetime,
                       next_delivery: datetime, pending: list[tuple[datetime, float]],
                       par: float | None = None) -> IngredientRisk:
@@ -105,7 +109,7 @@ def assess_ingredient(ing: Ingredient, lots: list[Lot], fc: pd.DataFrame, now: d
     reorder = 0.0
     if eta and eta < next_delivery and hts is not None and hts <= REORDER_WINDOW_H and not pending:
         need = _cumulative(fc, now, next_delivery, "p50") - on_hand
-        reorder = round(min(max(need, par * 0.2), par * 0.5), 3)
+        reorder = emergency_order_size(need, par)
     return IngredientRisk(
         ingredient_id=ing.id, on_hand=round(on_hand, 3), hours_to_expiry=round(h_exp, 2) if h_exp is not None else None,
         expiring_qty=round(expiring_qty, 3), expected_waste_qty=round(waste_qty, 3),

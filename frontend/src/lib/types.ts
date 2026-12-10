@@ -167,7 +167,10 @@ export interface ForecastPoint {
   projected_stock: number | null;
 }
 
+export type ForecastModel = "calendar" | "lightgbm";
+
 export interface IngredientForecast {
+  forecast_model: ForecastModel;
   ingredient_id: string;
   name: string;
   unit: string;
@@ -370,6 +373,7 @@ export interface AlertStatus {
 }
 
 export interface WhatIfInput {
+  compare_models?: boolean;
   store_id: string;
   days: number;
   global_mult: number;
@@ -398,12 +402,16 @@ export interface WhatIfIngredient {
   proposed_stockout_h: number;
 }
 
-export interface WhatIfResult {
-  store_id: string;
+export interface PlanProjection {
   days: number;
   current: PlanResult;
   proposed: PlanResult;
   ingredients: WhatIfIngredient[];
+}
+
+export interface WhatIfResult extends PlanProjection {
+  store_id: string;
+  projections: Partial<Record<ForecastModel, PlanProjection>>;
   elapsed_ms: number;
 }
 
