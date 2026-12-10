@@ -28,7 +28,7 @@
 The local command center assumes a trusted operator and binds to loopback by default.
 
 ## Tests
-- `cd pipeline && .venv/bin/python -m pytest`: 30 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
+- `cd pipeline && .venv/bin/python -m pytest`: 31 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
 - `cd backend && .venv/bin/python -m pytest`: 29 hermetic API tests (TestClient + mongomock-motor + stubbed email; no live server).
 - `cd pipeline && .venv/bin/python scripts/run_local_dbt.py --hours 24 --dbt .venv/bin/dbt`: real dbt build (6 models + 3 seeds + 13 data tests, `PASS=22`).
 - Local dashboard: run the setup and start launchers in [SETUP.md](../SETUP.md). FastAPI serves the built UI and API together on port 8001. Vite on 3000 is optional for frontend development.
@@ -41,4 +41,4 @@ The local command center assumes a trusted operator and binds to loopback by def
 - **Shift report**: `GET /api/report/shift?store=` covers the current sim day vs the reactive baseline (waste saved, promotions run, stockouts prevented, revenue, margin uplift, lost sales avoided, anomalies). `POST /api/report/shift/email?store=` emails it (429 if sent less than 60 s ago per store). UI: `btn-shift-report` dialog → `Email to manager`.
 - **What-if planner**: `POST /api/whatif` {store, days 1-7, global_mult, category_mult, delivery_hour} replays the same customers on the current vs proposed plan (`pipeline/ventory/planner.py`). `/planner` page.
 
-- **Forecast selection**: The Spoilage Matrix selects LightGBM or empirical calendar quantiles per store using `POST /api/model/select?store=`. The planner requests `compare_models: true` for matched current/proposed projections for both models. Both use the same history cutoff, three demand seeds, delivery rules and fixed menu prices.
+- **Forecast selection**: The Spoilage Matrix selects LightGBM, empirical calendar quantiles or Poisson order regression with ingredient-mix conversion per store using `POST /api/model/select?store=`. The planner requests `compare_models: true` for matched current/proposed projections for all three models. Median and high-demand scenarios use p50 and p90 hourly consumption respectively. All three use the same history cutoff, three demand seeds, delivery rules and fixed menu prices.

@@ -34,7 +34,8 @@ def test_forecast_changes_reorders_under_identical_plan_and_demand():
     keys = pd.MultiIndex.from_product([pd.date_range(start, periods=48, freq="h"), [i.id for i in INGREDIENTS]],
                                       names=["ts", "ingredient_id"]).to_frame(index=False)
     args = dict(days=1, global_mult=1, category_mult={}, delivery_hour=6, profile=None, weekend_boost=1, seeds=(11,))
-    low = run_whatif(start, forecast=keys.assign(p50=0), **args)
-    high = run_whatif(start, forecast=keys.assign(p50=100), **args)
+    forecasts = keys.assign(p50=0, p90=100)
+    low = run_whatif(start, forecast=forecasts, **args)
+    high = run_whatif(start, forecast=forecasts, order_quantile="p90", **args)
     assert high["proposed"]["purchases"] > low["proposed"]["purchases"]
     assert high["current"] == high["proposed"]

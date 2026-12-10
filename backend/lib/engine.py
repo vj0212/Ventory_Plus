@@ -27,7 +27,7 @@ from ventory.anomaly import MergedRow, StreamAnomalyDetector  # noqa: E402
 from ventory.catalog import INGREDIENT_BY_ID, INGREDIENTS  # noqa: E402
 from ventory.contracts import contract_summary, validate_payload  # noqa: E402
 from ventory.dbt_runner import run_project, seed_frames  # noqa: E402
-from ventory.forecasting import DemandProphet, DepletionForecaster, calendar_forecast, synthesize_history  # noqa: E402
+from ventory.forecasting import DemandProphet, DepletionForecaster, calendar_forecast, poisson_forecast, synthesize_history  # noqa: E402
 from ventory.generators import PayloadFactory  # noqa: E402
 from ventory.lakehouse import Lakehouse, local_catalog  # noqa: E402
 from ventory.optimizer import assess_ingredient, decide_menu  # noqa: E402
@@ -213,8 +213,12 @@ class Engine:
         return run
 
     def _forecast(self) -> None:
-        predict = calendar_forecast if self.forecast_model == "calendar" else self.forecaster.forecast
-        self.forecast_df = predict(self.hist, self.now, horizon=36)
+        if self.forecast_model == "poisson":
+            self.forecast_df = poisson_forecast(self.hist, self.orders_hist, self.now, menu=self.menu)
+        elif self.forecast_model == "calendar":
+            self.forecast_df = calendar_forecast(self.hist, self.now)
+        else:
+            self.forecast_df = self.forecaster.forecast(self.hist, self.now)
         if self.prophet.model is not None:
             self.prophet_fc = self.prophet.forecast(self.now, horizon=24)
 
@@ -866,9 +870,9 @@ class Engine:
             {"id": "dbt", "name": "Transformations", "tech": "dbt-core models", "status": "nominal" if self.dbt_runs else "waiting",
              "metric": f"{len(self.dbt_runs)}", "metric_label": f"models · {dbt_ms:.0f} ms",
              "detail": "stg → dim_menu_economics → fct_hourly_sales_velocity, fct_inventory_depletion"},
-            {"id": "ml", "name": "Forecasting", "tech": ("Calendar quantiles" if self.forecast_model == "calendar" else "LightGBM quantiles"), "status": "training" if self.training else "nominal",
-             "metric": "24h" if self.forecast_model == "calendar" else (f"v{cur['version']}" if cur else "-"),
-             "metric_label": "weekday/weekend buckets" if self.forecast_model == "calendar" else (f"WAPE {cur['wape'] * 100:.1f}%" if cur else "untrained"),
+            {"id": "ml", "name": "Forecasting", "tech": {"poisson": "Poisson traffic & ingredient mix", "calendar": "Calendar quantiles", "lightgbm": "LightGBM quantiles"}[self.forecast_model], "status": "training" if self.training else "nominal",
+             "metric": "24h" if self.forecast_model != "lightgbm" else (f"v{cur['version']}" if cur else "-"),
+             "metric_label": "orders × ingredient usage" if self.forecast_model == "poisson" else "weekday/weekend buckets" if self.forecast_model == "calendar" else (f"WAPE {cur['wape'] * 100:.1f}%" if cur else "untrained"),
              "detail": "p10/p50/p90 hourly depletion → exact stockout ETA"},
             {"id": "optimizer", "name": "Menu Optimiser", "tech": "Spoilage-risk algorithm", "status": "ai_optimizing",
              "metric": f"{kpis['promoted_items']}↑ {kpis['hidden_items']}↓", "metric_label": "promoted / hidden",
