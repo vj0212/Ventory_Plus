@@ -29,11 +29,11 @@ The local command center assumes a trusted operator and binds to loopback by def
 
 ## Tests
 - `cd pipeline && .venv/bin/python -m pytest`: 31 tests (twin, streams, LightGBM, Prophet, optimiser, anomalies, dbt, Iceberg, stores, planner, data quality).
-- `cd backend && .venv/bin/python -m pytest`: 29 hermetic API tests (TestClient + mongomock-motor + stubbed email; no live server).
+- `cd backend && .venv/bin/python -m pytest`: 30 backend tests (TestClient + mongomock-motor + stubbed email; no live server).
 - `cd pipeline && .venv/bin/python scripts/run_local_dbt.py --hours 24 --dbt .venv/bin/dbt`: real dbt build (6 models + 3 seeds + 13 data tests, `PASS=22`).
 - Local dashboard: run the setup and start launchers in [SETUP.md](../SETUP.md). FastAPI serves the built UI and API together on port 8001. Vite on 3000 is optional for frontend development.
 - The Playwright suite in `tests/e2e/` opens the built dashboard, switches stores and inspects a menu decision. See [verification records](../test_reports/README.md) for reproduction commands.
-- Compact mode trains LightGBM one store at a time during startup and skips Prophet. The forecast benchmark scores the recursive 36-hour horizon against a weekly baseline across six store/origin combinations.
+- Compact mode trains LightGBM one store at a time during startup and skips Prophet. The forecast benchmark scores three ingredient models and a weekly baseline on 24-, 36-, 72- and 168-hour horizons.
 
 ## v2: Multi-store, manager alerts, shift report, what-if planner
 - **Stores**: 3 engines run in parallel in `backend/lib/hub.py` (profiles in `pipeline/ventory/stores.py`): `downtown` (lunch-heavy), `airport` (flat), `suburb` (dinner + weekends). Every live endpoint takes `?store=<id>` (default `downtown`; unknown id → 404). The header store switcher (`store-switcher`) sets the store everywhere. `/stores` page = `GET /api/stores` fleet comparison.

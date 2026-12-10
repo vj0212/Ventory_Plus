@@ -22,11 +22,17 @@ if not defined VENTORY_BOOT_CONCURRENCY set "VENTORY_BOOT_CONCURRENCY=1"
 if not defined VENTORY_FAST_BOOT set "VENTORY_FAST_BOOT=1"
 if not defined APP_PUBLIC_URL set "APP_PUBLIC_URL=http://127.0.0.1:8001"
 
-tasklist /FI "IMAGENAME eq mongod.exe" 2>nul | find /I "mongod.exe" >nul
+"backend\.venv\Scripts\python.exe" -c "from pymongo import MongoClient; MongoClient('mongodb://127.0.0.1:27017', serverSelectionTimeoutMS=1500).admin.command('ping')" >nul 2>&1
+if not errorlevel 1 goto :backend
+start "Ventory Mongo" /min "%MONGOD%" --dbpath "%ROOT%\data\mongo" --bind_ip 127.0.0.1 --port 27017 --logpath "%ROOT%\data\mongo\mongod.log" --logappend
+"backend\.venv\Scripts\python.exe" -c "from pymongo import MongoClient; MongoClient('mongodb://127.0.0.1:27017', serverSelectionTimeoutMS=20000).admin.command('ping')"
 if errorlevel 1 (
-    start "Ventory Mongo" /min "%MONGOD%" --dbpath "%ROOT%\data\mongo" --bind_ip 127.0.0.1 --port 27017 --logpath "%ROOT%\data\mongo\mongod.log" --logappend
+    echo Could not reach MongoDB. See data\mongo\mongod.log.
+    pause
+    exit /b 1
 )
 
+:backend
 start "Ventory Backend" /min /D "%ROOT%\backend" "%ROOT%\backend\.venv\Scripts\python.exe" -m uvicorn server:app --host 127.0.0.1 --port 8001
 
 REM Wait until FastAPI answers (it may still be training; the UI shows "connecting").
@@ -39,7 +45,7 @@ pause
 exit /b 1
 
 :open
-start "" "http://127.0.0.1:8001/"
+if not defined CI start "" "http://127.0.0.1:8001/"
 exit /b 0
 
 :setup

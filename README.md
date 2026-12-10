@@ -12,12 +12,14 @@ In a **24-hour Downtown Loop replay** starting 2 March 2026 at 10:30 (seed **42*
 
 | Simulated outcome | Reactive kitchen | Managed kitchen | Difference |
 |---|---:|---:|---:|
-| Revenue | $6,668.50 | $7,333.20 | **+$664.70** |
-| Margin after ingredient cost, waste and shrinkage | $5,119.80 | $5,622.59 | **+$502.79** |
-| Expired stock at cost | $40.51 | $28.91 | **−$11.60** |
-| Unfilled demand at menu price | $540.00 | $0.00 | **−$540.00** |
+| Revenue | $7,439.50 | $7,969.30 | **+$529.80** |
+| Margin after ingredient cost, waste and shrinkage | $5,753.99 | $6,172.94 | **+$418.95** |
+| Expired stock at cost | $18.88 | $11.62 | **−$7.26** |
+| Unfilled demand at menu price | $703.50 | $63.00 | **−$640.50** |
 
-This run produced **502 POS lines, 1,008 scale readings and 1,008 reconciled rows**. The screenshots illustrate other live simulations with different stores and durations. The table reports the fixed replay that anyone can reproduce.
+**Availability drove the largest operational change.** Unfilled demand fell by $640.50, and expiry cost fell by $7.26. Both kitchens receive identical arrivals, basket sizes, and underlying dish and substitution preferences. Promotions and availability can change which items end up on the bill. At menu prices, the total value of fulfilled and unfilled items rose by $79.00. Together, **$79.00 + $640.50 − $189.70 in extra discounts = $529.80 in additional net revenue**. Margin also accounts for ingredient cost, waste and shrinkage.
+
+This run produced **555 POS lines, 1,008 scale readings and 1,008 reconciled rows**. The screenshots illustrate other live simulations with different stores and durations. The table reports the fixed replay that anyone can reproduce.
 
 ## Run it on a laptop
 
@@ -80,6 +82,8 @@ flowchart TD
     Worker --> Gold["Gold decision tables → Streamlit"]
 ```
 
+React drives the interactive simulator. Streamlit gives analysts a lightweight viewer for the Docker worker’s gold tables through Trino. MongoDB stores operational records such as alert history, while both paths can write Iceberg analytical tables.
+
 The laptop engine processes events in memory and runs the shared SQL locally. The standalone replay builds the six models with the dbt CLI. The distributed path uses Kafka for replayable input, Spark for late and duplicate events, Iceberg for versioned tables, and Trino for SQL access to object storage. A late reading changes both its own weight difference and its successor’s. Recomputing the affected minutes keeps the same stock movement from being counted twice.
 
 ### How a forecast becomes a decision
@@ -122,4 +126,4 @@ A lot-level expiry check estimates how much stock will remain unsold. When sever
 
 Calendar led on shorter horizons. At seven days, Poisson’s nominal 80% band contained **79.61%** of observations, versus **71.49%** for Calendar and **76.51%** for LightGBM. These scores measure forecast quality. The shift replay measures the combined effect of ordering and menu decisions. [Per-store benchmark results](test_reports/forecast_benchmark.json)
 
-**Verification.** Seven CI jobs cover **31 pipeline tests**, **29 API tests**, a **22-node dbt build** (3 seeds, 6 models, 13 tests), Spark/Iceberg replay, Compose configuration, frontend build, native Windows replay and benchmark launchers, and Chromium dashboard journeys. [CI results](https://github.com/vj0212/Ventory_Plus/actions/workflows/ci.yml) · [Verification guide](test_reports/README.md) · [MIT license](LICENSE)
+**Verification.** Seven CI jobs cover **31 pipeline tests**, **30 backend tests**, a **22-node dbt build** (3 seeds, 6 models, 13 tests), Spark/Iceberg replay, Compose configuration, frontend build, native Windows replay and benchmark launchers, and Chromium dashboard journeys. [CI results](https://github.com/vj0212/Ventory_Plus/actions/workflows/ci.yml) · [Verification guide](test_reports/README.md) · [MIT license](LICENSE)

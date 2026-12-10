@@ -15,3 +15,14 @@ def test_stores_returns_three_booted(client):
 def test_snapshot_unknown_store_404(client):
     resp = client.get("/api/snapshot", params={"store": "mars"})
     assert resp.status_code == 404, resp.text
+
+
+def test_matched_visits_give_identical_sales_under_identical_policies():
+    from datetime import datetime
+    from lib.engine import Engine
+    engine = Engine(None, start=datetime(2026, 3, 2, 10, 30))
+    visits = [engine.demand.sample_visit() for _ in range(400)]
+    engine._serve(engine.kitchen, visits, {}, None, record=True)
+    engine._serve(engine.baseline, visits, {}, None, record=False)
+    assert engine.kitchen.ledger.lost_items > 0
+    assert engine.kitchen.ledger == engine.baseline.ledger

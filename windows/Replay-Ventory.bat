@@ -1,20 +1,21 @@
 @echo off
-setlocal
-cd /d "%~dp0.."
-if not exist ".dev\replay\Scripts\python.exe" (
-    py -3.11 -m venv ".dev\replay"
-    if errorlevel 1 goto :failed
-)
-".dev\replay\Scripts\python.exe" -m pip install -q -r pipeline\requirements-replay.txt
-if errorlevel 1 goto :failed
-if not defined VENTORY_FAST_BOOT set "VENTORY_FAST_BOOT=1"
-set "HOURS=%~1"
-if not defined HOURS set "HOURS=24"
-".dev\replay\Scripts\python.exe" pipeline\scripts\run_local_dbt.py --dbt ".dev\replay\Scripts\dbt.exe" --hours "%HOURS%"
-if errorlevel 1 goto :failed
-pause
-exit /b 0
-:failed
-echo Replay failed. See the diagnostic above.
-pause
+setlocal EnableExtensions
+pushd "%~dp0.." || exit /b 1
+py -3.11 -c "import sys" >nul 2>&1
+if errorlevel 1 goto :python
+py -3.11 scripts\local_run.py replay %*
+goto :done
+:python
+python -c "import sys" >nul 2>&1
+if errorlevel 1 goto :missing
+python scripts\local_run.py replay %*
+:done
+set "result=%errorlevel%"
+popd
+if not defined CI pause
+exit /b %result%
+:missing
+echo Install 64-bit Python 3.11 and reopen this launcher.
+popd
+if not defined CI pause
 exit /b 1

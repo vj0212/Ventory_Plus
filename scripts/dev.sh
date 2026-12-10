@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start MongoDB (if needed), FastAPI on :8001 and Vite on :3000.
+# Start MongoDB (if needed), FastAPI on :8001 and serve the built UI on the same port.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

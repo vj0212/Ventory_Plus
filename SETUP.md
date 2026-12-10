@@ -7,7 +7,7 @@ Download the repository with **Code → Download ZIP** on GitHub and extract it,
 | Goal | Linux / macOS terminal | Windows 10/11 x64 |
 |---|---|---|
 | Run one kitchen for 24 simulated hours, inspect Iceberg exports and build the analytical marts | `bash scripts/replay.sh` | Double-click `windows\Replay-Ventory.bat` |
-| Reproduce the 36-hour forecast comparison | `bash scripts/benchmark.sh` | Double-click `windows\Benchmark-Ventory.bat` |
+| Score the three ingredient forecasts across four horizons | `bash scripts/benchmark.sh` | Double-click `windows\Benchmark-Ventory.bat` |
 | Explore three live stores in the browser | On Ubuntu 22.04/24.04 or WSL2, run `bash scripts/setup.sh`, then `bash scripts/dev.sh` | Run `windows\Setup-Ventory.bat` once, then `windows\Start-Ventory.bat` |
 
 For the first two rows, install **64-bit Python 3.11** with venv/pip and the Windows Python launcher (`py -3.11 --version`). On Unix, use `PYTHON=python3.11 bash scripts/replay.sh` if `python3` selects another interpreter. LightGBM needs the OpenMP runtime. Install `libgomp1` on Ubuntu, or `libomp` on macOS. Windows users can install the Microsoft Visual C++ 2015–2022 x64 redistributable.
@@ -16,7 +16,7 @@ Start with the replay on an 8 GB laptop. It processes one store, trains a 40-tre
 
 ## Read a replay
 
-The replay prints its unique output directory, baseline and policy ledgers, Iceberg export counts, the dbt result and the top-selling dishes. Each run has a fresh warehouse and DuckDB file. Run `bash scripts/replay.sh 12` or `windows\Replay-Ventory.bat 12` for a shorter shift. From the replay directory, open `ventory.duckdb` with a DuckDB client and run:
+The replay prints the revenue reconciliation (menu-value change plus avoided lost sales less additional discounts), its unique output directory, baseline and policy ledgers, Iceberg export counts, the dbt result and the top-selling dishes. Each run has a fresh warehouse and DuckDB file. Run `bash scripts/replay.sh 12` or `windows\Replay-Ventory.bat 12` for a shorter shift. From the replay directory, open `ventory.duckdb` with a DuckDB client and run:
 
 ```sql
 select event_hour, ingredient_id, theoretical_usage, measured_usage,
@@ -26,11 +26,11 @@ where ingredient_id = 'tuna'
 order by event_hour;
 ```
 
-The benchmark prints JSON with a row count, cost-weighted WAPE for both models, interval coverage and each fold's underlying totals. Use the preset to reproduce the figures in the README.
+The benchmark prints JSON with a row count, cost-weighted WAPE for all three ingredient models and a weekly baseline, interval coverage and each fold's underlying totals. Use the preset to reproduce the figures in the README.
 
 ## Open the command center
 
-1. Use the dashboard setup and start commands in the table. On Windows, setup uses winget where available. If installing manually, provide Python 3.11, Node.js 24 LTS, MongoDB Community Server, npm and the VC++ runtime, then rerun setup in a new terminal.
+1. Use the dashboard setup and start commands in the table. On Windows, setup uses winget where available. To use already installed runtimes, run `windows\Setup-Ventory.bat --use-installed`. If installing manually, provide Python 3.11, Node.js 24 LTS, MongoDB Community Server, npm and the VC++ runtime, then rerun setup in a new terminal.
 2. Open **http://127.0.0.1:8001/**. FastAPI serves the built React UI on the same port. The API reference is at **/docs**. Check **/api/health** for `"booted": true` after all three stores finish training.
 3. Open **Pipeline** for lineage, quality and SQL, **Inventory** for stockout risk, **Digital Menu** for decisions and **Impact** for the matched-demand comparison. The Planner previews changes in par levels and delivery timing.
 4. Stop the Unix launcher with **Ctrl+C**. Use `windows\Stop-Ventory.bat` on Windows. A MongoDB service already running on port 27017 can be reused.

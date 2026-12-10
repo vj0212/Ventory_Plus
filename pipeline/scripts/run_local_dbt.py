@@ -49,6 +49,16 @@ async def simulate(hours: int, warehouse: Path) -> Lakehouse:
     summary = {key: impact[key] for key in ("sim_hours", "revenue", "baseline_revenue", "gross_margin",
                                               "baseline_gross_margin", "waste_value", "baseline_waste_value",
                                               "lost_sales", "baseline_lost_sales")}
+    # Value of fulfilled and unfilled items at menu prices, after substitutions.
+    managed, baseline = engine.kitchen.ledger, engine.baseline.ledger
+    def menu_value(ledger):
+        return ledger.revenue + ledger.discounts + ledger.lost_sales
+    summary["revenue_bridge"] = {
+        "change_in_menu_value": round(menu_value(managed) - menu_value(baseline), 2),
+        "unfilled_demand_avoided": round(baseline.lost_sales - managed.lost_sales, 2),
+        "additional_discounts": round(managed.discounts - baseline.discounts, 2),
+        "net_revenue_change": round(managed.revenue - baseline.revenue, 2),
+    }
     print(json.dumps({"seed": engine.seed, "events": engine.events_total, **summary}, indent=2))
     return engine.lakehouse
 
@@ -58,6 +68,8 @@ def main() -> None:
     ap.add_argument("--hours", type=int, default=24)
     ap.add_argument("--dbt", default="dbt")
     args = ap.parse_args()
+    if args.hours < 1:
+        ap.error("--hours must be a positive integer")
     work = Path(tempfile.mkdtemp(prefix="ventory-dbt-"))
     print(f"Replay outputs: {work}", flush=True)
     lake = asyncio.run(simulate(args.hours, work / "warehouse"))
