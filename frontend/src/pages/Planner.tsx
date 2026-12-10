@@ -6,6 +6,7 @@ import { EmptyState, Label, Panel } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { money, num, signedMoney } from "@/lib/format";
 import { usePlan, usePlanActions, useWhatIf } from "@/lib/hooks";
+import { FORECAST_NAMES } from "@/lib/types";
 import type { ForecastModel, PlanResult } from "@/lib/types";
 import { STORE_OPTIONS } from "@/lib/store-context";
 
@@ -31,6 +32,7 @@ export default function Planner() {
   const [cats, setCats] = useState<Record<string, number>>(Object.fromEntries(CATEGORIES.map((c) => [c, 1])));
   const [hour, setHour] = useState(6);
   const [days, setDays] = useState(3);
+  const [orderQuantile, setOrderQuantile] = useState<"p50" | "p90">("p50");
   const run = useWhatIf();
   const plan = usePlan(storeId).data;
   const { apply, revert } = usePlanActions(storeId);
@@ -38,19 +40,19 @@ export default function Planner() {
   const [metric, setMetric] = useState<keyof PlanResult>("gross_margin");
   const tested = run.variables;
   const matches = tested?.store_id === storeId && tested.days === days && tested.global_mult === globalMult
-    && tested.delivery_hour === hour && CATEGORIES.every(c => tested.category_mult[c] === cats[c]);
+    && tested.order_quantile === orderQuantile && tested.delivery_hour === hour && CATEGORIES.every(c => tested.category_mult[c] === cats[c]);
   const result = matches && run.data?.store_id === storeId ? run.data : undefined;
   const r = result?.projections[detailModel];
   const metrics = { gross_margin: "Gross margin ($)", waste_value: "Waste ($)", lost_sales: "Lost sales ($)",
     revenue: "Revenue ($)", purchases: "Purchases ($)", stockout_hours: "Ingredient stockout hours" };
   const comparison = Object.entries(result?.projections ?? {}).map(([key, projection]) => ({
-    model: key === "calendar" ? "Calendar quantiles" : "LightGBM quantiles",
+    model: FORECAST_NAMES[key as ForecastModel],
     current: projection.current[metric], proposed: projection.proposed[metric],
   }));
   const changedCats = plan ? Object.entries(plan.category_mult).filter(([, v]) => v !== 1) : [];
   const project = () => {
     const body = { store_id: storeId, global_mult: globalMult, category_mult: cats, delivery_hour: hour };
-    run.mutate({ ...body, days, compare_models: true });
+    run.mutate({ ...body, days, compare_models: true, order_quantile: orderQuantile });
   };
   const d = r ? { waste: r.proposed.waste_value - r.current.waste_value, revenue: r.proposed.revenue - r.current.revenue, margin: r.proposed.gross_margin - r.current.gross_margin, so: r.proposed.stockout_hours - r.current.stockout_hours } : null;
   const chart = (r?.ingredients ?? []).map((i) => ({ name: i.name.split(" ")[0], current: i.current_waste, proposed: i.proposed_waste, cur_so: i.current_stockout_h, prop_so: i.proposed_stockout_h }));
@@ -83,6 +85,12 @@ export default function Planner() {
                 </select>
               </label>
             </div>
+            <label className="block text-sm text-slate-300">Demand used for simulated reorders
+              <select className={selectCls} value={orderQuantile} onChange={e => setOrderQuantile(e.target.value as "p50" | "p90")}>
+                <option value="p50">Typical hourly demand (median)</option>
+                <option value="p90">High hourly demand (90th percentile)</option>
+              </select>
+            </label>
             <Slider label="All stock levels" value={globalMult} onChange={setGlobalMult} testId="planner-global-mult" />
             <div className="space-y-3 border-t border-slate-800 pt-3">
               <Label>Per category</Label>
@@ -117,7 +125,7 @@ export default function Planner() {
           {r && d ? (
             <>
               <Panel kicker="Matched simulation · 3 demand seeds" title="Forecast model comparison" testId="model-comparison">
-                <p className="mb-3 text-sm text-slate-400">Both models see the same store history, orders and delivery schedule. Their median forecasts drive hourly emergency-order checks. Menu prices stay fixed in this experiment.</p>
+                <p className="mb-3 text-sm text-slate-400">All three models see the same store history, orders and delivery schedule. Emergency orders use the {orderQuantile === "p90" ? "high" : "median"} hourly demand forecast. Menu prices stay fixed in this experiment.</p>
                 <label className="text-sm text-slate-300">Comparison metric
                   <select className={selectCls} value={metric} onChange={e => setMetric(e.target.value as keyof PlanResult)}>
                     {Object.entries(metrics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -126,15 +134,25 @@ export default function Planner() {
                 <div className="h-52">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={comparison}>
-                      <XAxis dataKey="model" /><YAxis /><Tooltip {...tt} /><Legend />
+                      <XAxis dataKey="model" tickFormatter={name => name.split(" ")[0]} interval={0} /><YAxis /><Tooltip {...tt} /><Legend />
                       <Bar dataKey="current" name="Current plan" fill="#64748B" />
                       <Bar dataKey="proposed" name="Proposed plan" fill="#10B981" />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
+                <table className="mb-4 w-full text-left text-xs">
+                  <caption className="sr-only">{metrics[metric]} by forecast and ordering plan</caption>
+                  <thead className="text-slate-400"><tr><th>Forecast</th><th>Current plan</th><th>Proposed plan</th></tr></thead>
+                  <tbody>{comparison.map(row => (
+                    <tr key={row.model} className="border-t border-slate-800">
+                      <th scope="row" className="py-1.5 font-medium">{row.model}</th>
+                      {[row.current, row.proposed].map((v, i) => <td key={i} className="font-mono">{metric === "stockout_hours" ? num(v, 2) + " h" : money(v)}</td>)}
+                    </tr>
+                  ))}</tbody>
+                </table>
                 <label className="text-sm text-slate-300">Model for the detailed results below
                   <select className={selectCls} value={detailModel} onChange={e => setDetailModel(e.target.value as ForecastModel)}>
-                    <option value="lightgbm">LightGBM quantiles</option><option value="calendar">Calendar quantiles</option>
+                    {Object.entries(FORECAST_NAMES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                 </label>
               </Panel>
@@ -145,7 +163,7 @@ export default function Planner() {
                 <KpiTile testId="whatif-stockouts" label="Stockout hours" tone={d.so <= 0 ? "good" : "bad"} value={`${d.so >= 0 ? "+" : ""}${num(d.so, 1)}h`} sub={`${num(r.current.stockout_hours, 1)}h → ${num(r.proposed.stockout_hours, 1)}h · ${result?.elapsed_ms}ms`} />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3" data-testid="apply-plan-bar">
-                <p className="text-[13px] text-slate-300">Apply these stock targets and delivery time to {STORE_OPTIONS.find((s) => s.id === storeId)?.name}. Choose its live model separately in Spoilage Matrix.</p>
+                <p className="text-[13px] text-slate-300">Apply these stock targets and delivery time to {STORE_OPTIONS.find((s) => s.id === storeId)?.name}. The demand percentile applies to this simulation only. Choose the live model in Spoilage Matrix.</p>
                 <Button data-testid="btn-apply-plan" disabled={apply.isPending || !tested} className="bg-emerald-500 text-emerald-950 transition-colors hover:bg-emerald-400"
                   onClick={() => tested && apply.mutate({ store_id: storeId, global_mult: tested.global_mult, category_mult: tested.category_mult, delivery_hour: tested.delivery_hour })}>
                   <CheckCircle2 className="size-4" /> {apply.isPending ? "Applying…" : "Apply this plan"}

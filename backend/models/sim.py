@@ -165,7 +165,7 @@ class ForecastPoint(BaseModel):
     projected_stock: Optional[float] = None
 
 
-ForecastModel = Literal["lightgbm", "calendar"]
+ForecastModel = Literal["lightgbm", "calendar", "poisson"]
 
 
 class ModelSelection(BaseModel):
@@ -520,6 +520,7 @@ class PlanOut(BaseModel):
 
 class WhatIfIn(BaseModel):
     compare_models: bool = False
+    order_quantile: Literal["p50", "p90"] = "p50"
     store_id: str = "downtown"
     days: int = Field(default=3, ge=1, le=7)
     global_mult: float = Field(default=1.0, ge=0.3, le=2.0)

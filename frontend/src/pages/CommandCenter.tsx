@@ -36,7 +36,7 @@ export default function CommandCenter() {
             From reactive inventory to <span className="text-emerald-400">revenue-driving</span> menus.
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-400 lg:text-base">
-            POS and smart-scale streams merge every micro-batch. LightGBM predicts the exact stockout hour, and the optimiser promotes or hides dishes
+            POS and smart-scale streams merge every micro-batch. The selected model estimates when ingredients will run out, and the optimiser promotes or hides dishes
             before food spoils or sells out.
           </p>
         </div>

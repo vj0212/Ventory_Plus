@@ -240,3 +240,46 @@ def calendar_forecast(hist: pd.DataFrame, origin: datetime, horizon: int = 36) -
         grid[bands] = grid[bands].fillna(values) if "p50" in grid else values
     grid[bands] = grid[bands].fillna(0.0).clip(lower=0)
     return grid[["ts", "ingredient_id", *bands]]
+
+
+def poisson_forecast(hist, orders, origin, horizon=36, menu=None):
+    """Forecast store traffic, convert to ingredient draw, and calibrate with recent errors."""
+    from sklearn.linear_model import PoissonRegressor
+    from threadpoolctl import threadpool_limits
+
+    start = pd.Timestamp(origin).floor("h")
+    counts = orders.loc[orders.ts < start].set_index("ts").orders.sort_index()
+    usage = hist.loc[hist.ts < start].pivot_table(index="ts", columns="ingredient_id", values="qty", aggfunc="sum")
+    counts = counts.loc[counts.index.intersection(usage.index)]
+    if len(counts) < 48:
+        return calendar_forecast(hist, start, horizon)
+    usage = usage.reindex(index=counts.index, columns=INGREDIENT_IDS).fillna(0)
+    prior = pd.Series(expected_usage_per_order(menu)).reindex(INGREDIENT_IDS).to_numpy()
+
+    def features(hours):
+        return np.column_stack((np.eye(24)[hours.hour], hours.dayofweek >= 5))
+
+    def project(train, future):
+        y = counts.iloc[:train]
+        # One prior order keeps ingredient rates defined during quiet periods.
+        rates = (usage.iloc[:train].sum().to_numpy() + prior) / (y.sum() + 1)
+        if y.sum() == 0:
+            traffic = np.zeros(len(future))
+        else:
+            model = PoissonRegressor(alpha=0.01, max_iter=200)
+            with threadpool_limits(limits=1):
+                model.fit(features(y.index), y)
+                traffic = model.predict(features(future))
+        return traffic[:, None] * rates, np.sqrt(1 + traffic[:, None]) * rates
+
+    # Estimate forecast errors on later, unseen hours before refitting at the live origin.
+    split = len(counts) - min(96, len(counts) // 3)
+    center, scale = project(split, counts.index[split:])
+    residuals = (usage.iloc[split:].to_numpy() - center) / np.maximum(scale, 1e-8)
+    errors = np.quantile(residuals, [0.1, 0.5, 0.9], axis=0)
+    hours = pd.date_range(start, periods=horizon, freq="h")
+    center, scale = project(len(counts), hours)
+    grid = pd.MultiIndex.from_product([hours, INGREDIENT_IDS], names=["ts", "ingredient_id"]).to_frame(index=False)
+    for name, error in zip(("p10", "p50", "p90"), errors):
+        grid[name] = np.maximum(center + error * scale, 0).ravel()
+    return grid

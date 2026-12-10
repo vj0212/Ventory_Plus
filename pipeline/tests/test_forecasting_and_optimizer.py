@@ -101,3 +101,19 @@ def test_calendar_buckets_exclude_future_and_keep_quantiles_ordered(t0):
     rice = fc[fc.ingredient_id == "rice"]
     assert rice.p50.tolist() == [2, 2]
     assert (fc.p10 <= fc.p50).all() and (fc.p50 <= fc.p90).all()
+
+
+def test_poisson_uses_only_completed_hours_and_recovers_unit_mix(t0):
+    from ventory.forecasting import poisson_forecast
+    hours = pd.date_range(t0 - timedelta(days=8), periods=192, freq="h")
+    counts = pd.DataFrame({"ts": hours, "orders": [5 + h.hour for h in hours]})
+    history = pd.DataFrame({"ts": hours, "ingredient_id": "rice", "qty": 2 * counts.orders})
+    expected = poisson_forecast(history, counts, t0, 24)
+    future_counts = pd.concat([counts, pd.DataFrame([{"ts": t0, "orders": 9000}])])
+    future_usage = pd.concat([history, pd.DataFrame([{"ts": t0, "ingredient_id": "rice", "qty": 9000}])])
+    pd.testing.assert_frame_equal(expected, poisson_forecast(future_usage, future_counts, t0, 24))
+    rice = expected[expected.ingredient_id == "rice"].set_index("ts")
+    assert rice.p50.max() > 2 * rice.p50.min()
+    assert (expected.p10 >= 0).all() and (expected.p10 <= expected.p50).all() and (expected.p50 <= expected.p90).all()
+    quiet = poisson_forecast(history.assign(qty=0), counts.assign(orders=0), t0, 24)
+    assert not quiet[["p10", "p50", "p90"]].to_numpy().any()

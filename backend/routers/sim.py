@@ -81,7 +81,7 @@ async def metrics(store: str = DEFAULT_STORE):
         "# HELP ventory_pipeline_runs_total dbt pipeline runs observed",
         "# TYPE ventory_pipeline_runs_total counter",
         f"ventory_pipeline_runs_total {len(eng.pipeline_runs)}",
-        "# HELP ventory_model_wape Current hold-out WAPE",
+        "# HELP ventory_model_wape Latest LightGBM training holdout WAPE",
         "# TYPE ventory_model_wape gauge",
         f"ventory_model_wape {wape}",
     ]
@@ -240,13 +240,13 @@ async def whatif(body: WhatIfIn):
                 menu=eng.menu, base_par=eng.base_par, current_par=eng.current_par(),
                 current_delivery_hour=eng.plan["delivery_hour"])
     projections = {}
-    if body.compare_models:
+    if body.compare_models or body.order_quantile == "p90":
         if not eng.booted:
             raise HTTPException(status_code=409, detail="Store is still starting")
         start = eng.now.replace(minute=0, second=0, microsecond=0)
         selected = eng.forecast_model
-        projections = await asyncio.to_thread(compare_models, start, eng.hist.copy(),
-                                              eng.forecaster.params["n_estimators"], **plan)
+        projections = await asyncio.to_thread(compare_models, start, eng.hist.copy(), eng.orders_hist.copy(),
+                                              eng.forecaster.params["n_estimators"], order_quantile=body.order_quantile, **plan)
         res = projections[selected]
     else:
         res = await asyncio.to_thread(run_whatif, start, **plan)

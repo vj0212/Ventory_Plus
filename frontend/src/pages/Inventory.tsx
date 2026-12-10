@@ -5,6 +5,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveCont
 import { EmptyState, Label, Panel, RiskBar } from "@/components/hud";
 import { dayHHmm, hhmm, hoursLabel, money, num } from "@/lib/format";
 import { useForecast, useSelectForecastModel, useSnapshot } from "@/lib/hooks";
+import { FORECAST_NAMES } from "@/lib/types";
 import type { ForecastModel, InventoryItem, InventoryStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -92,7 +93,7 @@ function ForecastPanel({ ingredientId }: { ingredientId: string }) {
   return (
     <Panel
       testId="forecast-panel"
-      kicker={fc?.forecast_model === "calendar" ? "Calendar quantiles" : `LightGBM quantiles · v${fc?.model_version ?? "-"}`}
+      kicker={fc ? FORECAST_NAMES[fc.forecast_model] : "Ingredient forecast"}
       title={fc ? `${fc.name} - depletion forecast` : "Depletion forecast"}
       action={
         fc && (
@@ -108,8 +109,7 @@ function ForecastPanel({ ingredientId }: { ingredientId: string }) {
       <label className="flex items-center gap-2 text-sm text-slate-300">Live forecast model for this store
         <select className="rounded bg-slate-900 p-2" disabled={!fc || selectModel.isPending}
           value={fc?.forecast_model ?? "lightgbm"} onChange={(e) => selectModel.mutate(e.target.value as ForecastModel)}>
-          <option value="lightgbm">LightGBM quantiles</option>
-          <option value="calendar">Calendar quantiles</option>
+          {Object.entries(FORECAST_NAMES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
       {rows.length ? (
@@ -135,6 +135,7 @@ function ForecastPanel({ ingredientId }: { ingredientId: string }) {
       <p className="mt-3 text-[12px] leading-relaxed text-slate-400">
         {fc?.forecast_model === "calendar"
           ? "Calendar quantiles use past consumption for this ingredient at the same hour on weekdays or weekends."
+          : fc?.forecast_model === "poisson" ? "Poisson regression predicts hourly orders and converts them to ingredient quantities using observed consumption per order and the store recipes."
           : "LightGBM learns hourly consumption from lagged demand, rolling averages and calendar features."}
         {" "}Median consumption, on-hand stock and inbound orders determine the projected stockout time.
       </p>

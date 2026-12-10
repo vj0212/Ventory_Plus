@@ -167,7 +167,12 @@ export interface ForecastPoint {
   projected_stock: number | null;
 }
 
-export type ForecastModel = "calendar" | "lightgbm";
+export const FORECAST_NAMES = {
+  lightgbm: "LightGBM quantiles",
+  calendar: "Calendar quantiles",
+  poisson: "Poisson traffic & ingredient mix",
+} as const;
+export type ForecastModel = keyof typeof FORECAST_NAMES;
 
 export interface IngredientForecast {
   forecast_model: ForecastModel;
@@ -374,6 +379,7 @@ export interface AlertStatus {
 
 export interface WhatIfInput {
   compare_models?: boolean;
+  order_quantile?: "p50" | "p90";
   store_id: string;
   days: number;
   global_mult: number;
