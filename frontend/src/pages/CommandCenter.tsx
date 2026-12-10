@@ -8,6 +8,7 @@ import { AnomalyFeed, LiveEventStream } from "@/components/Streams";
 import { buttonVariants } from "@/components/ui/button";
 import { hhmm, money, num, pct, signedMoney } from "@/lib/format";
 import ManagerAlertsPanel from "@/components/ManagerAlertsPanel";
+import { STORE_OPTIONS, useStoreId } from "@/lib/store-context";
 import { useSnapshot } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
@@ -19,19 +20,22 @@ const tooltipStyle = {
 export default function CommandCenter() {
   const { data, isError } = useSnapshot();
   const live = data && !isError ? data : undefined;
+  const storeId = useStoreId();
+  const storeName = STORE_OPTIONS.find(store => store.id === storeId)?.name;
   const k = live?.kpis;
   const chart = (live?.hourly ?? []).map((h) => ({
     ...h,
     label: hhmm(h.hour),
     band: h.forecast_lower != null && h.forecast_upper != null ? [h.forecast_lower, h.forecast_upper] : null,
   }));
+  const hasTrafficForecast = chart.some(point => point.forecast_orders != null);
   const spotlight = (live?.menu ?? []).filter((m) => m.state !== "ACTIVE").slice(0, 3);
 
   return (
     <div className="space-y-5" data-testid="command-center-page">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-2xl">
-          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-emerald-400">Live · Store VNT-GRIG-001</p>
+          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-emerald-400">Live · {storeName}</p>
           <h1 className="mt-1 font-heading text-3xl font-bold tracking-tight text-slate-50 lg:text-[40px]">
             From reactive inventory to <span className="text-emerald-400">revenue-driving</span> menus.
           </h1>
@@ -41,7 +45,7 @@ export default function CommandCenter() {
           </p>
         </div>
         <Link to="/impact" data-testid="cta-view-impact" className={cn(buttonVariants({ variant: "outline" }), "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 transition-colors hover:bg-emerald-500/20")}>
-          See verified impact <ArrowRight className="size-4" />
+          See simulated impact <ArrowRight className="size-4" />
         </Link>
       </div>
 
@@ -61,7 +65,7 @@ export default function CommandCenter() {
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <Panel testId="sales-velocity-panel" className="xl:col-span-8" kicker="dbt · fct_hourly_sales_velocity + Prophet" title="Hourly sales velocity & demand forecast">
+        <Panel testId="sales-velocity-panel" className="xl:col-span-8" kicker={hasTrafficForecast ? "Hourly sales + Prophet" : "Hourly sales"} title={hasTrafficForecast ? "Sales and forecast order volume" : "Sales and order volume"}>
           {chart.length ? (
             <div className="h-[320px]" data-testid="sales-velocity-chart">
               <ResponsiveContainer width="100%" height="100%">
@@ -77,11 +81,11 @@ export default function CommandCenter() {
                   <YAxis yAxisId="rev" tick={{ fill: "#64748B", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v: number) => `$${v}`} />
                   <YAxis yAxisId="ord" orientation="right" tick={{ fill: "#64748B", fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip {...tooltipStyle} />
-                  <Area yAxisId="ord" dataKey="band" name="Prophet 80% interval" stroke="none" fill="#38BDF8" fillOpacity={0.1} />
+                  {hasTrafficForecast && <Area yAxisId="ord" dataKey="band" name="Prophet 80% interval" stroke="none" fill="#38BDF8" fillOpacity={0.1} />}
                   <Area yAxisId="rev" type="monotone" dataKey="revenue" name="Revenue (optimised)" stroke="#10B981" strokeWidth={2} fill="url(#rev)" />
                   <Line yAxisId="rev" type="monotone" dataKey="baseline_revenue" name="Revenue (baseline)" stroke="#64748B" strokeDasharray="4 4" dot={false} strokeWidth={1.5} />
                   <Bar yAxisId="ord" dataKey="orders" name="Orders" fill="#38BDF8" fillOpacity={0.35} radius={[3, 3, 0, 0]} barSize={8} />
-                  <Line yAxisId="ord" type="monotone" dataKey="forecast_orders" name="Prophet orders forecast" stroke="#38BDF8" strokeWidth={1.5} dot={false} />
+                  {hasTrafficForecast && <Line yAxisId="ord" type="monotone" dataKey="forecast_orders" name="Prophet orders forecast" stroke="#38BDF8" strokeWidth={1.5} dot={false} />}
                 </ComposedChart>
               </ResponsiveContainer>
             </div>

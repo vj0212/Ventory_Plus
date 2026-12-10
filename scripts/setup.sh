@@ -56,19 +56,25 @@ if [[ "${1:-}" == "--dev" ]]; then
   uv pip install --python "$ROOT/pipeline/.venv/bin/python" -r "$ROOT/pipeline/requirements.txt"
 fi
 
-NODE_VERSION="${NODE_VERSION:-24.23.0}"
+NODE_VERSION="${NODE_VERSION:-}"
 if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/^v//;s/\..*//')" -lt 24 ]; then
-  log "Installing Node ${NODE_VERSION}"
+  log "Installing Node.js 24"
   case "$(uname -m)" in
     x86_64) node_arch=x64 ;;
     aarch64|arm64) node_arch=arm64 ;;
     *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
   esac
   tmp="$(mktemp -d)"
-  curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.gz" -o "$tmp/node.tar.gz"
-  tar -xzf "$tmp/node.tar.gz" -C "$tmp"
+  node_release="${NODE_VERSION:+v$NODE_VERSION}"
+  node_url="https://nodejs.org/dist/${node_release:-latest-v24.x}"
+  curl -fsSL --retry 3 "$node_url/SHASUMS256.txt" -o "$tmp/sums"
+  node_archive="$(awk -v suffix="-linux-${node_arch}.tar.gz" 'substr($2,length($2)-length(suffix)+1)==suffix {print $2; exit}' "$tmp/sums")"
+  [[ "$node_archive" == node-v*-linux-"$node_arch".tar.gz ]] || { echo "No matching Node archive in $node_url" >&2; exit 1; }
+  curl -fsSL --retry 3 "$node_url/$node_archive" -o "$tmp/$node_archive"
+  (cd "$tmp" && awk -v name="$node_archive" '$2==name' sums | sha256sum -c -)
+  tar -xzf "$tmp/$node_archive" -C "$tmp"
   rm -rf "$OPT/node"
-  mv "$tmp/node-v${NODE_VERSION}-linux-${node_arch}" "$OPT/node"
+  mv "$tmp/${node_archive%.tar.gz}" "$OPT/node"
   ln -sf "$OPT/node/bin/node" "$BIN/node"
   ln -sf "$OPT/node/bin/npm" "$BIN/npm"
   ln -sf "$OPT/node/bin/npx" "$BIN/npx"

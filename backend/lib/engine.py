@@ -478,7 +478,7 @@ class Engine:
             hit = self.prophet_fc[self.prophet_fc["ts"] == key]
             if len(hit):
                 return float(hit["yhat"].iloc[0])
-        return expected_orders_per_hour(now)
+        return expected_orders_per_hour(now, self.store.profile, self.store.weekend_boost)
 
     async def _close_hour(self) -> None:
         closed = self.hour_start

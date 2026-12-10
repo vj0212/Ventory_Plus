@@ -19,27 +19,26 @@ export default function Impact() {
     <div className="space-y-5" data-testid="impact-page">
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <div className="xl:col-span-7">
-          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-emerald-400">Verifiable business metrics · A/B vs reactive baseline</p>
+          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-emerald-400">Simulated business outcomes · managed vs reactive kitchen</p>
           <h1 className="mt-1 font-heading text-3xl font-bold tracking-tight lg:text-[40px]">
             {d ? (
               <>
-                <span className="text-emerald-400" data-testid="impact-headline-waste">{pct(wasteRed, 0)}</span> less perishable waste,{" "}
-                <span className="text-sky-300" data-testid="impact-headline-revenue">{pct(revUp, 1)}</span> more revenue.
+                <span className="text-emerald-400" data-testid="impact-headline-waste">{d.baseline_waste_value > 0 ? pct(Math.abs(wasteRed), 0) : money(d.waste_value)}</span> {d.baseline_waste_value === 0 ? "perishable waste" : wasteRed < 0 ? "more perishable waste" : "less perishable waste"},{" "}
+                <span className="text-sky-300" data-testid="impact-headline-revenue">{d.baseline_revenue > 0 ? pct(Math.abs(revUp), 1) : money(d.revenue)}</span> {d.baseline_revenue === 0 ? "revenue" : revUp < 0 ? "less revenue" : "more revenue"}.
               </>
             ) : (
               "Measuring impact…"
             )}
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-400 lg:text-base">
-            A shadow "reactive" kitchen gets the same customers and starting stock but has no forecasts, no dynamic menu and no auto-reordering. Every
-            dollar below is the measured difference between the two over {d ? num(d.sim_hours, 0) : "-"} simulated hours.
+            Both simulated kitchens start with the same stock and customer preferences. Only the managed kitchen changes the menu and places emergency orders. The charts compare the two ledgers over {d ? num(d.sim_hours, 0) : "-"} simulated hours.
           </p>
         </div>
         <div className="rounded-xl border border-emerald-500/30 bg-[#0A201A] p-5 xl:col-span-5" data-testid="impact-annualised">
           <Label className="text-emerald-300">Projected annual margin gain per store</Label>
           <p className="mt-2 font-mono text-4xl font-semibold text-white tnum">{money(d?.projected_annual_savings)}</p>
           <p className="mt-2 text-xs text-emerald-100/70">
-            Gross margin (revenue - COGS - waste - shrink) of optimised vs baseline, annualised from the run so far. Accuracy improves the longer the simulation runs.
+            Gross margin (revenue - COGS - waste - shrink) of optimised vs baseline, annualised from the run so far. The projection depends on how representative the simulated hours are.
           </p>
         </div>
       </div>
