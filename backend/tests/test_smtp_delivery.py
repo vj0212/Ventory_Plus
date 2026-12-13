@@ -83,3 +83,10 @@ class SMTPDelivery(unittest.TestCase):
         with self.assertRaises(HTTPException):
             self.send()
         self.plain.assert_not_called()
+
+    def test_gmail_grouped_password_and_portable_greeting(self):
+        os.environ["SMTP_PASSWORD"] = "abcd efgh ijkl mnop"
+        self.send()
+        server = self.plain.return_value
+        server.login.assert_called_once_with("sender@example.test", "abcdefghijklmnop")
+        self.assertEqual(server.local_hostname, "ventory.local")

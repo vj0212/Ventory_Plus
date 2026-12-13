@@ -43,6 +43,10 @@ class MergedRow:
     readings: int
 
 
+def shrinkage_threshold(ing) -> float:
+    return max(0.25 if ing.unit != "pcs" else 6.0, 0.12 * ing.par_level)
+
+
 class StreamAnomalyDetector:
     def __init__(self, cooldown_h: float = 1.5):
         self.residuals: dict[str, deque] = defaultdict(lambda: deque(maxlen=4))
@@ -69,7 +73,7 @@ class StreamAnomalyDetector:
             # 1) Shrinkage: scale lost more weight than POS sales explain (theft / spillage / unlogged comp).
             self.residuals[r.ingredient_id].append(r.residual_qty)
             resid = sum(self.residuals[r.ingredient_id])
-            threshold = max(0.25 if ing.unit != "pcs" else 6.0, 0.12 * ing.par_level)
+            threshold = shrinkage_threshold(ing)
             if resid > threshold:
                 a = self._fire(now, "SHRINKAGE", r.ingredient_id, severity="critical",
                                title=f"Unexplained depletion on {ing.name}",

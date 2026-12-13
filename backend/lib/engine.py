@@ -23,7 +23,7 @@ PIPELINE_DIR = Path(__file__).resolve().parents[2] / "pipeline"
 if str(PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(PIPELINE_DIR))
 
-from ventory.anomaly import MergedRow, StreamAnomalyDetector  # noqa: E402
+from ventory.anomaly import MergedRow, StreamAnomalyDetector, shrinkage_threshold  # noqa: E402
 from ventory.catalog import INGREDIENT_BY_ID, INGREDIENTS  # noqa: E402
 from ventory.contracts import contract_summary, validate_payload  # noqa: E402
 from ventory.dbt_runner import run_project, seed_frames  # noqa: E402
@@ -59,6 +59,10 @@ def iso(dt: datetime | None) -> str | None:
 
 def utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc)
+
+
+class InjectionError(ValueError):
+    """The requested simulation event cannot be observed with current stock or sensors."""
 
 
 class Engine:
@@ -615,14 +619,35 @@ class Engine:
             self.training = False
 
     # ------------------------------------------------------------- controls
+    def injection_target(self, kind: str, ingredient_id: str | None):
+        candidates = [INGREDIENT_BY_ID[ingredient_id]] if ingredient_id else [
+            i for i in INGREDIENTS if i.storage != "dry"]
+        if kind == "shrinkage":
+            candidates = [i for i in candidates if self.offline_until.get(i.scale_id, self.now) <= self.now
+                          and self.kitchen.on_hand(i.id) >= self._minimum_loss(i)]
+            if not candidates:
+                raise InjectionError("Choose a stocked ingredient with an online scale or try Cooler failure.")
+        elif kind == "cold_chain":
+            candidates = [i for i in candidates if i.storage != "dry"
+                          and self.offline_until.get(i.scale_id, self.now) <= self.now]
+            if not candidates:
+                raise InjectionError("Choose a refrigerated ingredient with an online sensor.")
+        return candidates[0] if ingredient_id else candidates[int(self.rng.integers(len(candidates)))]
+
+    @staticmethod
+    def _minimum_loss(ing) -> float:
+        # Leave headroom for scale noise even with a reduced store or planner par.
+        return round(shrinkage_threshold(ing) + max(0.1, 0.05 / ing.unit_weight_kg), 2)
+
     def inject(self, kind: str, ingredient_id: str | None, rearm: bool = False) -> str:
         now = self.now
-        perishable = [i for i in INGREDIENTS if i.storage != "dry"]
-        ing = INGREDIENT_BY_ID.get(ingredient_id or "") or perishable[int(self.rng.integers(0, len(perishable)))]
+        ing = self.injection_target(kind, ingredient_id)
         if kind == "shrinkage":
             frac = float(self.rng.uniform(0.15, 0.32))  # every incident is a different size
             qty = round(max(self.kitchen.par[ing.id] * frac, 0.6 if ing.unit != "pcs" else 12), 2)
+            qty = max(qty, self._minimum_loss(ing))
             if rearm:
+                self.detector.residuals[ing.id].clear()
                 self.detector.last_fired.pop(("SHRINKAGE", ing.id), None)
             got = self.kitchen.shrink(ing.id, qty)
             self.baseline.shrink(ing.id, qty)
