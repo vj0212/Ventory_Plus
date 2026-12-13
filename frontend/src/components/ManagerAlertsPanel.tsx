@@ -50,9 +50,10 @@ export default function ManagerAlertsPanel({ inventory }: { inventory: Inventory
         </p>
       )}
       {alerts?.log.slice(0, 3).map((l) => (
-        <p key={l.id} className="mt-1 truncate font-mono text-[10.5px] text-slate-500" data-testid="alert-log-entry" title={l.subject}>
-          <span className={l.status === "sent" ? "text-emerald-400" : "text-rose-400"}>{l.status.toUpperCase()}</span>
+        <p key={l.id} className="mt-1 break-words font-mono text-[10.5px] text-slate-500" data-testid="alert-log-entry" title={l.subject}>
+          <span className={l.status === "sent" ? "text-emerald-400" : "text-rose-400"}>{l.status === "sent" && l.detail ? "LOCAL" : l.status.toUpperCase()}</span>
           {l.kind === "drill_alert" ? <span className="text-amber-300"> · DRILL</span> : null} · {l.sent_at.slice(11, 16)} UTC · {l.subject}
+          {l.detail && <span className="block text-slate-200">{l.detail}</span>}
         </p>
       ))}
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3" data-testid="drill-controls">

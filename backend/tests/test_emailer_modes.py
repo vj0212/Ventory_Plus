@@ -63,17 +63,18 @@ def test_auto_prefers_smtp_and_sends(monkeypatch):
         def __init__(self, host, port, timeout=30):
             self.host, self.port, self.timeout = host, port, timeout
 
-        def __enter__(self):
-            return self
+        def quit(self):
+            return 221, b"bye"
 
-        def __exit__(self, *exc):
-            return False
+        def close(self):
+            pass
 
         def ehlo(self):
-            return None
+            return 250, b"ok"
 
-        def starttls(self):
-            return None
+        def starttls(self, *, context):
+            assert context.check_hostname
+            return 220, b"ready"
 
         def login(self, user, password):
             assert user == "owner@gmail.com" and password == "app-password"

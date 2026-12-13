@@ -17,7 +17,9 @@ import json
 import logging
 import os
 import smtplib
+import ssl
 import uuid
+from contextlib import suppress
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import make_msgid
@@ -112,30 +114,68 @@ def _send_smtp_blocking(*, to: list[str], subject: str, html: str,
     msg.set_content("This is an HTML email from the Ventory Yield Engine. Open it in an HTML-capable client.")
     msg.add_alternative(html, subtype="html")
 
-    try:
-        if cfg["use_ssl"]:
-            server = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=30)
-        else:
-            server = smtplib.SMTP(cfg["host"], cfg["port"], timeout=30)
-        with server:
-            server.ehlo()
-            if cfg["use_tls"]:
-                server.starttls()
-                server.ehlo()
+    gmail = cfg["host"].lower() == "smtp.gmail.com"
+    ports = [cfg["port"]]
+    if gmail and ports[0] in (465, 587):
+        ports.append(465 if ports[0] == 587 else 587)
+
+    context = ssl.create_default_context()
+    errors = []
+    for port in ports:
+        implicit = port == 465 if gmail else cfg["use_ssl"]
+        upgrade = not implicit if gmail else cfg["use_tls"]
+        stage = "connect/TLS" if implicit else "connect/greeting"
+        server = None
+        try:
+            if implicit:
+                server = smtplib.SMTP_SSL(cfg["host"], port, timeout=15, context=context)
+            else:
+                server = smtplib.SMTP(cfg["host"], port, timeout=15)
+            stage = "EHLO"
+            _hello(server)
+            if upgrade:
+                stage = "STARTTLS"
+                server.starttls(context=context)
+                stage = "EHLO after TLS"
+                _hello(server)
+            stage = "login"
             server.login(cfg["user"], cfg["password"])
+            stage = "submission"
             server.send_message(msg, from_addr=cfg["from_addr"], to_addrs=to)
-    except smtplib.SMTPAuthenticationError as exc:
-        logger.warning("SMTP authentication failed: %s", exc)
-        raise HTTPException(
-            503,
-            "SMTP authentication failed. For Gmail use an App Password "
-            "(Google Account → Security → 2-Step Verification → App passwords), not your normal password.",
-        ) from exc
-    except (smtplib.SMTPException, OSError) as exc:
-        logger.warning("SMTP send failed: %s", exc)
-        raise HTTPException(502, f"SMTP send failed: {exc}") from exc
-    logger.info("email sent via SMTP to %s (subject=%r)", to, subject)
-    return msg["Message-ID"]
+            # A disconnect during QUIT cannot undo a successful DATA response.
+            with suppress(OSError):
+                server.quit()
+            logger.info("SMTP accepted message on port %s", port)
+            return msg["Message-ID"]
+        except smtplib.SMTPAuthenticationError as exc:
+            raise HTTPException(503, f"SMTP authentication failed on port {port}. "
+                                "For Gmail use a valid App Password.") from exc
+        except OSError as exc:
+            # Provider responses can contain private data. Only expose stage, type and code.
+            code = getattr(exc, "smtp_code", None)
+            reason = type(exc).__name__ + (f" ({code})" if code else "")
+            errors.append(f"{port} {stage}: {reason}")
+            logger.warning("SMTP failure on %s", errors[-1])
+            if isinstance(exc, ssl.SSLCertVerificationError):
+                errors.append("Check certificate trust and the system clock.")
+                break
+            if stage == "submission":
+                if not isinstance(exc, (smtplib.SMTPResponseException, smtplib.SMTPRecipientsRefused)):
+                    errors.append("Delivery uncertain. Check Sent before retrying.")
+                break
+            if stage == "login" and isinstance(exc, smtplib.SMTPResponseException):
+                break
+        finally:
+            if server is not None:
+                with suppress(OSError):
+                    server.close()
+    raise HTTPException(502, "SMTP send failed: " + " | ".join(errors))
+
+
+def _hello(server: smtplib.SMTP) -> None:
+    code, response = server.ehlo()
+    if code != 250:
+        raise smtplib.SMTPHeloError(code, response)
 
 
 async def send_email(*, to: list[str], subject: str, html: str, idempotency_key: str | None = None) -> str:
