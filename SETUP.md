@@ -41,6 +41,8 @@ Launchers default to sequential store training and fast boot. To also train Prop
 
 The default email transport writes to `.dev/outbox`. For optional Gmail delivery use `windows\Configure-Gmail.bat` after setup and supply your own address and App Password. Keep the command center on loopback. The controls assume a single trusted local operator.
 
+Restart the backend after configuring Gmail. Use **Test email** in Manager Alerts and check the latest entry in **/api/alerts**. Gmail tries the configured port first (587 with STARTTLS or 465 with implicit TLS). A connection failure before submission can use the other port. A certificate failure or rejected password stops the attempt. The log shows the port and failed step. If both connections fail before login, compare on a different network. For an uncertain submission, check Gmail Sent before retrying. Keep App Passwords in your local backend/.env and out of logs and commits.
+
 ## Development and the distributed platform
 
 For Python test dependencies and a dedicated pipeline environment, run `bash scripts/setup.sh --dev` on Ubuntu, followed by `make test`. Run `make test-frontend` and `cd frontend && yarn build` for the client. For live UI editing run `yarn dev` in the frontend directory while the API is running. The Vite proxy on port 3000 forwards API requests to port 8001.

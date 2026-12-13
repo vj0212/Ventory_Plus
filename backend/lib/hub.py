@@ -170,6 +170,7 @@ class Hub:
         self.last_alert_sent = 0.0
         self.last_report_sent: dict[str, float] = {}
         self.last_test_sent = 0.0
+        self.mail_in_flight: set[str] = set()
         self.email_log: list[dict] = []
         self.pending: list[dict] = []
         self.recent_keys: dict[str, float] = {}  # dedupe key -> last emailed (epoch)
@@ -229,6 +230,8 @@ class Hub:
 
     async def _log(self, kind: str, status: str, subject: str, count: int, detail: str = "",
                    keys: list[str] | None = None, incident_ids: list[str] | None = None) -> dict:
+        if status == "sent" and delivery_mode() == "outbox":
+            detail = "Saved to local outbox only."
         entry = {"id": str(uuid.uuid4()), "kind": kind, "status": status, "subject": subject, "count": count,
                  "detail": detail, "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  "incident_ids": incident_ids or []}
@@ -291,19 +294,18 @@ class Hub:
         await self._send_alert(to, batch, drill=bool(drills))
 
     async def _send_alert(self, to: str, items: list[dict], drill: bool) -> None:
-        now = time.time()
         keys = [_key(a) for a in items]
         ongoing = [o for k, o in self.ongoing.items() if k not in keys]
-        self.ongoing = {}
-        self.last_alert_sent = now
-        for k in keys:
-            self.recent_keys[k] = now
         subject = alert_subject(items)
         ids = [a["incident_id"] for a in items]
         kind = "drill_alert" if drill else "anomaly_alert"
         try:
             await send_email(to=[to], subject=subject, html=alert_html(items, ongoing, drill),
                              idempotency_key=f"alert-{'-'.join(ids)}-{items[0]['id'][:8]}")
+            self.ongoing.clear()
+            self.last_alert_sent = time.time()
+            for key in keys:
+                self.recent_keys[key] = self.last_alert_sent
             await self._log(kind, "sent", subject, len(items), keys=keys, incident_ids=ids)
         except HTTPException as exc:
             await self._log(kind, "failed", subject, len(items), str(exc.detail), keys=keys, incident_ids=ids)
@@ -323,7 +325,7 @@ class Hub:
         msg = eng.inject(kind, ingredient_id, rearm=True)
         self.last_drill = time.time()
         self.drill_until[store_id] = self.last_drill + DRILL_WINDOW_S
-        return {"ok": True, "message": f"{msg}. The detector will flag it and the manager email goes out within seconds."}
+        return {"ok": True, "message": f"{msg}. Waiting for critical detection. Check the alert log for delivery status."}
 
     async def email_report(self, store_id: str) -> dict:
         to = manager_email()
@@ -332,8 +334,11 @@ class Hub:
         if time.time() - self.last_report_sent.get(store_id, 0) < 60:
             raise HTTPException(429, "A report for this store was just sent - try again in a minute")
         r = self.get(store_id).shift_report()
-        self.last_report_sent[store_id] = time.time()
         subject = f"[Ventory] Shift report - {r['store_name']} - {r['shift_date']} {_hm(r['to_ts'])}"
+        token = "report:" + store_id
+        if token in self.mail_in_flight:
+            raise HTTPException(429, "Email is already being sent")
+        self.mail_in_flight.add(token)
         try:
             await send_email(to=[to], subject=subject, html=report_html(r),
                              idempotency_key=f"report-{store_id}-{r['shift_date']}-{r['to_ts']}")
@@ -344,6 +349,9 @@ class Hub:
             log.warning("shift report email failed: %s", exc)
             await self._log("shift_report", "failed", subject, 1, str(exc))
             raise HTTPException(502, "Failed to send email") from exc
+        finally:
+            self.mail_in_flight.discard(token)
+        self.last_report_sent[store_id] = time.time()
         return await self._log("shift_report", "sent", subject, 1)
 
     async def send_test_email(self) -> dict:
@@ -354,7 +362,6 @@ class Hub:
         now = time.time()
         if now - self.last_test_sent < 10:
             raise HTTPException(429, "A test email was just sent - wait a few seconds")
-        self.last_test_sent = now
         subject = "[Ventory] Email delivery test"
         mode = delivery_mode()
         html = _shell(
@@ -368,6 +375,10 @@ class Hub:
             f'</table>',
             "No action is needed; this message confirms the alert path.",
         )
+        token = "test"
+        if token in self.mail_in_flight:
+            raise HTTPException(429, "Email is already being sent")
+        self.mail_in_flight.add(token)
         try:
             await send_email(to=[to], subject=subject, html=html,
                              idempotency_key=f"test-{int(now)}")
@@ -378,6 +389,9 @@ class Hub:
             log.warning("test email failed: %s", exc)
             await self._log("test_email", "failed", subject, 1, str(exc))
             raise HTTPException(502, "Failed to send test email") from exc
+        finally:
+            self.mail_in_flight.discard(token)
+        self.last_test_sent = time.time()
         return await self._log("test_email", "sent", subject, 1)
 
     # ------------------------------------------------------------- plans

@@ -24,7 +24,7 @@ def main():
         shutil.copyfile(config if config.exists() else backend / ".env.example", draft)
         for key, value in {"MANAGER_EMAIL": email, "EMAIL_MODE": "smtp", "SMTP_HOST": "smtp.gmail.com",
                            "SMTP_PORT": "587", "SMTP_USER": email, "SMTP_PASSWORD": password,
-                           "SMTP_FROM": email, "SMTP_USE_TLS": "true"}.items():
+                           "SMTP_FROM": email, "SMTP_USE_TLS": "true", "SMTP_USE_SSL": "false"}.items():
             set_key(str(draft), key, value)
         os.replace(draft, config)
     finally:

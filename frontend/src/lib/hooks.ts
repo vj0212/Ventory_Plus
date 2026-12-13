@@ -115,8 +115,8 @@ export function useEmailReport() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => apiPost<EmailLogEntry>(`/report/shift/email?store=${store}`),
-    onSuccess: () => {
-      toast.success("Shift report emailed to the kitchen manager");
+    onSuccess: (entry) => {
+      toast.success(entry.detail || "Shift report accepted by email provider");
       qc.invalidateQueries({ queryKey: ["alerts"] });
     },
     onError: (e) => toast.error(errMessage(e)),
@@ -127,8 +127,8 @@ export function useTestEmail() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => apiPost<EmailLogEntry>("/alerts/test"),
-    onSuccess: () => {
-      toast.success("Test email sent", { description: "Check your inbox, spam folder, or the local outbox." });
+    onSuccess: (entry) => {
+      toast.success(entry.detail || "Test email accepted by email provider");
       qc.invalidateQueries({ queryKey: ["alerts"] });
     },
     onError: (e) => toast.error(errMessage(e)),
