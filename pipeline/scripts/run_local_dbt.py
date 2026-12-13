@@ -43,7 +43,8 @@ async def simulate(hours: int, warehouse: Path) -> Lakehouse:
     for i in range(ticks):
         await engine.tick()
         if i == ticks // 2:
-            engine.inject("shrinkage", "tuna")
+            # Preserve the seeded scenario even when remaining tuna is below the live drill threshold.
+            engine.simulate_shrinkage("tuna")
     await engine._flush_lakehouse()
     impact = engine.impact_report()
     summary = {key: impact[key] for key in ("sim_hours", "revenue", "baseline_revenue", "gross_margin",

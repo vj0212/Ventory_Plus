@@ -639,19 +639,26 @@ class Engine:
         # Leave headroom for scale noise even with a reduced store or planner par.
         return round(shrinkage_threshold(ing) + max(0.1, 0.05 / ing.unit_weight_kg), 2)
 
+    def simulate_shrinkage(self, ingredient_id: str, *, minimum_qty: float = 0.0) -> str:
+        """Apply the same requested loss to both kitchens, each capped by its own stock."""
+        ing = INGREDIENT_BY_ID[ingredient_id]
+        frac = float(self.rng.uniform(0.15, 0.32))
+        qty = round(max(self.kitchen.par[ing.id] * frac, 0.6 if ing.unit != "pcs" else 12), 2)
+        qty = max(qty, minimum_qty)
+        got = self.kitchen.shrink(ing.id, qty)
+        self.baseline.shrink(ing.id, qty)
+        msg = f"Removed {got:.2f}{ing.unit} of {ing.name} off-book (simulated theft/spillage)"
+        self._sys_event("SYSTEM", "ventory.decisions", f"INJECTED · {msg}")
+        return msg
+
     def inject(self, kind: str, ingredient_id: str | None, rearm: bool = False) -> str:
         now = self.now
         ing = self.injection_target(kind, ingredient_id)
         if kind == "shrinkage":
-            frac = float(self.rng.uniform(0.15, 0.32))  # every incident is a different size
-            qty = round(max(self.kitchen.par[ing.id] * frac, 0.6 if ing.unit != "pcs" else 12), 2)
-            qty = max(qty, self._minimum_loss(ing))
             if rearm:
                 self.detector.residuals[ing.id].clear()
                 self.detector.last_fired.pop(("SHRINKAGE", ing.id), None)
-            got = self.kitchen.shrink(ing.id, qty)
-            self.baseline.shrink(ing.id, qty)
-            msg = f"Removed {got:.2f}{ing.unit} of {ing.name} off-book (simulated theft/spillage)"
+            return self.simulate_shrinkage(ing.id, minimum_qty=self._minimum_loss(ing))
         elif kind == "demand_spike":
             self.spike_until = now + timedelta(minutes=BASE_MINUTES * self.speed * 5)
             msg = "Demand surge x3.6 for the next 5 micro-batches (bus tour walked in)"
