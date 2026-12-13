@@ -19,7 +19,7 @@ from ventory.stores import STORES
 log = logging.getLogger("ventory.hub")
 ALERT_COOLDOWN_S = 300  # at most one automatic alert email every 5 minutes
 DEDUPE_S = 1800  # the same problem (store + kind + ingredient/cooler) is emailed once per 30 min
-DRILL_WINDOW_S = 90  # a manager drill emails the next critical hit from that store immediately
+DRILL_WINDOW_S = 90  # a manager drill emails the matching critical hit immediately
 DRILL_MIN_GAP_S = 30
 APP_URL = (os.environ.get("APP_PUBLIC_URL") or "http://localhost:3000").rstrip("/")
 
@@ -175,7 +175,7 @@ class Hub:
         self.pending: list[dict] = []
         self.recent_keys: dict[str, float] = {}  # dedupe key -> last emailed (epoch)
         self.ongoing: dict[str, dict] = {}  # suppressed repeats awaiting the next email
-        self.drill_until: dict[str, float] = {}
+        self.drill_until: dict[str, tuple[float, str, str]] = {}
         self.last_drill = 0.0
         self.suppressed_total = 0
 
@@ -256,7 +256,10 @@ class Hub:
             items, e.alert_queue = e.alert_queue, []
             for a in items:
                 k = _key(a)
-                drilled = self.drill_until.get(a["store_id"], 0) > now
+                target = self.drill_until.get(a["store_id"])
+                drilled = bool(target and target[0] > now and target[1:] == (a["kind"], a["entity"]))
+                if drilled:
+                    self.drill_until.pop(a["store_id"])
                 if not drilled and (now - self.recent_keys.get(k, 0) < DEDUPE_S or any(_key(p) == k for p in self.pending)):
                     o = self.ongoing.setdefault(k, {"store_name": a["store_name"], "headline": a["headline"],
                                                     "incident_id": a["incident_id"], "repeats": 0})
@@ -284,8 +287,6 @@ class Hub:
         drills = [a for a in self.pending if a.get("drill")]
         if drills:
             batch = drills
-            for a in drills:
-                self.drill_until.pop(a["store_id"], None)
         elif now - self.last_alert_sent >= ALERT_COOLDOWN_S:
             batch = list(self.pending)
         else:
@@ -322,9 +323,12 @@ class Hub:
         wait = DRILL_MIN_GAP_S - (time.time() - self.last_drill)
         if wait > 0:
             raise HTTPException(429, f"A drill was just sent - try again in {int(wait) + 1}s")
-        msg = eng.inject(kind, ingredient_id, rearm=True)
+        ing = eng.injection_target(kind, ingredient_id)
+        target = ("SHRINKAGE", ing.id) if kind == "shrinkage" else ("COLD_CHAIN_BREACH", ing.storage)
+        self._collect(time.time())  # Pre-existing incidents cannot satisfy a new drill.
+        msg = eng.inject(kind, ing.id, rearm=True)
         self.last_drill = time.time()
-        self.drill_until[store_id] = self.last_drill + DRILL_WINDOW_S
+        self.drill_until[store_id] = (self.last_drill + DRILL_WINDOW_S, *target)
         return {"ok": True, "message": f"{msg}. Waiting for critical detection. Check the alert log for delivery status."}
 
     async def email_report(self, store_id: str) -> dict:
@@ -438,7 +442,7 @@ class Hub:
         wait = max(0, ALERT_COOLDOWN_S - (time.time() - self.last_alert_sent)) if self.last_alert_sent else 0
         return {"manager_email": masked, "email_mode": delivery_mode(), "pending": self.pending_alerts(),
                 "cooldown_seconds": int(wait),
-                "suppressed_repeats": self.suppressed_total, "drill_armed": any(t > time.time() for t in self.drill_until.values()),
+                "suppressed_repeats": self.suppressed_total, "drill_armed": any(t[0] > time.time() for t in self.drill_until.values()),
                 "log": [{k: e.get(k, d) for k, d in (("id", ""), ("kind", ""), ("status", ""), ("subject", ""), ("count", 0),
                                                        ("detail", ""), ("sent_at", ""), ("incident_ids", []))}
                         for e in self.email_log[:10]]}

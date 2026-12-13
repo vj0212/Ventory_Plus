@@ -4,6 +4,7 @@ Delivery modes (``EMAIL_MODE``):
   auto      (default) SMTP when SMTP_* is configured, else HTTP gateway when
             EMAIL_BASE + EMAIL_API_KEY are set, else the local outbox
   smtp      send through SMTP (Gmail: smtp.gmail.com:587 + an App Password)
+  resend    send over HTTPS with RESEND_API_KEY and optional RESEND_FROM
   http      send through POST {EMAIL_BASE}/api/v1/email/send with X-Email-Key
   outbox    write .html + .json under EMAIL_OUTBOX_DIR (default .dev/outbox)
   disabled  every email route returns 503
@@ -47,6 +48,8 @@ def _smtp_config() -> dict | None:
     host = (os.environ.get("SMTP_HOST") or "").strip()
     user = (os.environ.get("SMTP_USER") or "").strip()
     password = os.environ.get("SMTP_PASSWORD") or ""
+    if host.lower() == "smtp.gmail.com":
+        password = "".join(password.split())
     if not (host and user and password):
         return None
     try:
@@ -72,6 +75,8 @@ def delivery_mode() -> str:
         return "outbox"
     if mode == "smtp":
         return "smtp" if _smtp_config() else "disabled"
+    if mode == "resend":
+        return "resend"
     if mode == "http":
         base, key = _gateway()
         return "http" if base and key else "disabled"
@@ -131,6 +136,9 @@ def _send_smtp_blocking(*, to: list[str], subject: str, html: str,
                 server = smtplib.SMTP_SSL(cfg["host"], port, timeout=15, context=context)
             else:
                 server = smtplib.SMTP(cfg["host"], port, timeout=15)
+            if gmail:
+                # A machine name may contain spaces, underscores or non-ASCII characters.
+                server.local_hostname = "ventory.local"
             stage = "EHLO"
             _hello(server)
             if upgrade:
@@ -139,7 +147,10 @@ def _send_smtp_blocking(*, to: list[str], subject: str, html: str,
                 stage = "EHLO after TLS"
                 _hello(server)
             stage = "login"
-            server.login(cfg["user"], cfg["password"])
+            try:
+                server.login(cfg["user"], cfg["password"])
+            except smtplib.SMTPNotSupportedError as exc:
+                raise HTTPException(503, "SMTP authentication unavailable after TLS. Check the mail server.") from exc
             stage = "submission"
             server.send_message(msg, from_addr=cfg["from_addr"], to_addrs=to)
             # A disconnect during QUIT cannot undo a successful DATA response.
@@ -169,6 +180,8 @@ def _send_smtp_blocking(*, to: list[str], subject: str, html: str,
             if server is not None:
                 with suppress(OSError):
                     server.close()
+    if gmail and len(errors) == 2 and stage != "submission" and "certificate" not in errors[-1]:
+        errors.append("If both SMTP routes disconnect, run Configure-Resend.bat for HTTPS delivery.")
     raise HTTPException(502, "SMTP send failed: " + " | ".join(errors))
 
 
@@ -178,10 +191,41 @@ def _hello(server: smtplib.SMTP) -> None:
         raise smtplib.SMTPHeloError(code, response)
 
 
+async def _send_resend(to: list[str], subject: str, html: str, idempotency_key: str | None) -> str:
+    """Explicit HTTPS transport. Never switch providers after an ambiguous SMTP send."""
+    key = os.getenv("RESEND_API_KEY", "").strip()
+    if not key:
+        raise HTTPException(503, "Configure RESEND_API_KEY in backend/.env and restart Ventory.")
+    sender = os.getenv("RESEND_FROM", "").strip() or "Ventory <onboarding@resend.dev>"
+    headers = {"Authorization": f"Bearer {key}"}
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.post("https://api.resend.com/emails", headers=headers,
+                                         json={"from": sender, "to": to, "subject": subject, "html": html})
+    except httpx.RequestError as exc:
+        raise HTTPException(502, "Resend connection failed. Check the provider log before retrying.") from exc
+    if response.status_code == 429:
+        raise HTTPException(429, "Resend rate limit reached. Try again later.")
+    if response.status_code in (400, 401, 403, 422):
+        raise HTTPException(503, "Check the Resend key and sender. The test sender can only email "
+                            "your Resend account address. Save that recipient or verify a domain.")
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if response.is_success and isinstance(data, dict) and data.get("id"):
+        return data["id"]
+    raise HTTPException(502, f"Resend did not confirm delivery (HTTP {response.status_code}). Check its log.")
+
+
 async def send_email(*, to: list[str], subject: str, html: str, idempotency_key: str | None = None) -> str:
     """Deliver one email and return a provider id (Message-ID, gateway id, or outbox stem)."""
     _assert_safe_email(subject, html)
     mode = delivery_mode()
+    if mode == "resend":
+        return await _send_resend(to, subject, html, idempotency_key)
     if mode == "disabled":
         raise HTTPException(503, "Email is disabled (set EMAIL_MODE=outbox, EMAIL_MODE=smtp with SMTP_*, or EMAIL_BASE + EMAIL_API_KEY)")
     if mode == "outbox":

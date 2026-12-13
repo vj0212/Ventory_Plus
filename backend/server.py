@@ -12,7 +12,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.cors import CORSMiddleware
 
@@ -21,6 +21,7 @@ load_dotenv(ROOT_DIR / ".env")
 
 # MongoDB connection (raises a clear KeyError if MONGO_URL/DB_NAME are missing).
 from lib.db import client, db, ensure_indexes
+from lib.engine import InjectionError
 from lib.hub import get_hub, init_hub
 from routers.sim import router as sim_router
 
@@ -52,6 +53,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Ventory Yield Engine", version="1.0.0", lifespan=lifespan)
 api_router = APIRouter(prefix="/api")
+
+
+@app.exception_handler(InjectionError)
+async def injection_conflict(request, exc):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 @api_router.get("/")

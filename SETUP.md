@@ -57,3 +57,12 @@ docker compose -f pipeline/docker-compose.yml down
 ```
 
 Open Streamlit on **8501**, Kafka UI on **8080**, Trino on **8088** and the MinIO console on **9001** (local demo credentials `admin` / `password`). Allow the first dbt build and ML cycle to finish before inspecting gold. The two SQL engines use the same dbt model files. Starting Compose is independent of starting the React dashboard.
+
+### HTTPS email
+
+If Gmail SMTP disconnects, you can opt into sending alerts and reports through Resend over HTTPS. This shares message content and recipients with Resend. Ventory never switches providers automatically.
+
+1. Sign up at [Resend](https://resend.com) with the manager inbox for testing. Create a [sending API key](https://resend.com/api-keys).
+2. After setup run `windows\Configure-Resend.bat` or run `python scripts/configure_resend.py` with the backend environment activated. Keep the key local. The default test sender only reaches your account address. To email other recipients, verify your own domain and set `RESEND_FROM` to an address there in `backend/.env`.
+3. Restart Ventory. Confirm Manager Alerts shows **resend**, enter the same address and press **Save recipient**. A previously saved recipient overrides the file. Use **Test email**, then **Inject & email now** with a stocked ingredient. The regular Inject anomaly menu observes automatic email cooldowns. Only shrinkage and cooler breaches trigger critical emails.
+4. A provider acceptance is separate from inbox delivery. Check the [Resend log](https://resend.com/emails) for delivery or bounce status. To return to Gmail, run the Gmail configuration helper and restart.

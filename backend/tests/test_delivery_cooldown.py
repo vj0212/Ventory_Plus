@@ -22,10 +22,12 @@ class DeliveryCooldown(unittest.IsolatedAsyncioTestCase):
                         entity="tuna", kind="SHRINKAGE", headline="Tuna", detail="Loss",
                         detected_at=stamp, detector="scale", qty=1, unit="kg", value_at_risk=20,
                         on_hand=4, par=5, device_id="123", storage="Cooler", ingredient="Tuna")
-        engine = SimpleNamespace(shift_report=lambda: report, alert_queue=[incident],
+        engine = SimpleNamespace(shift_report=lambda: report, alert_queue=[],
+                                 injection_target=lambda *a: SimpleNamespace(id="tuna"),
                                  running=True, inject=lambda *a, **kw: "Injected")
         dispatcher.engines["downtown"] = engine
         await dispatcher.drill("downtown", "shrinkage", "tuna")
+        engine.alert_queue = [incident]
         with patch.object(hub, "send_email", side_effect=HTTPException(502, "disconnected")):
             await dispatcher.flush_alerts()
             self.assertEqual(dispatcher.last_alert_sent, 0)

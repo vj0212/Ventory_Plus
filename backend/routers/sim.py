@@ -126,7 +126,7 @@ async def inject(body: InjectIn, store: str = DEFAULT_STORE):
     eng = get_engine(store)
     if body.ingredient_id and body.ingredient_id not in {i["ingredient_id"] for i in eng._inventory()}:
         raise HTTPException(status_code=404, detail="unknown ingredient")
-    return ActionOut(ok=True, message=eng.inject(body.kind, body.ingredient_id))
+    return ActionOut(ok=True, message=eng.inject(body.kind, body.ingredient_id, rearm=True))
 
 
 @router.post("/model/select", response_model=ModelSelection)
