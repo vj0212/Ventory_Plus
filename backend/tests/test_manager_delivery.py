@@ -10,6 +10,7 @@ from fastapi import HTTPException
 import emailer
 from lib import hub
 from lib.engine import Engine, InjectionError
+from ventory.catalog import INGREDIENT_BY_ID
 
 
 @pytest.fixture
@@ -90,3 +91,23 @@ async def test_https_rejection_does_not_log_secrets_or_claim_success(dispatcher,
     assert "Resend key" in dispatcher.email_log[0]["detail"]
     assert "private" not in dispatcher.email_log[0]["detail"]
     assert dispatcher.last_test_sent == 0
+
+
+@pytest.mark.parametrize("remaining", [0.0, 0.1])
+def test_replay_loss_is_stock_limited_but_live_drill_requires_detection(remaining):
+    engine = Engine()
+    for kitchen, stock in ((engine.kitchen, remaining), (engine.baseline, 0.2)):
+        kitchen.lots["tuna"].clear()
+        if stock:
+            kitchen.receive("tuna", stock, engine.now)
+
+    with pytest.raises(InjectionError):
+        engine.inject("shrinkage", "tuna", rearm=True)
+    assert engine.kitchen.on_hand("tuna") == remaining
+    assert engine.baseline.on_hand("tuna") == 0.2
+
+    engine.simulate_shrinkage("tuna")
+    assert engine.kitchen.on_hand("tuna") == 0
+    assert engine.baseline.on_hand("tuna") == 0
+    assert engine.kitchen.ledger.shrink_value == pytest.approx(remaining * INGREDIENT_BY_ID["tuna"].unit_cost)
+    assert engine.baseline.ledger.shrink_value == pytest.approx(0.2 * INGREDIENT_BY_ID["tuna"].unit_cost)
